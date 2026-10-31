@@ -3,7 +3,9 @@
 # databricks/setup-cli pinned to a commit SHA (supply-chain hardening).
 # SHA below is the immutable commit for tag v1.26.0. To bump: resolve the new
 # tag to its commit SHA (`gh api repos/databricks/setup-cli/git/refs/tags/<tag>`)
-# and replace both values here.
+# and replace both values here. Keep the tag at or above
+# `min_databricks_cli_version` in databricks_template_schema.json: CI must be able
+# to read bundle state written by any CLI that can scaffold this template.
 {{ define `cli_version` -}}
     2da6132749245fbffb3c10d57cec219de3669967
 {{- end }}
