@@ -27,6 +27,11 @@ deploy_staging:
     - databricks bundle deploy -t staging
     # Service tags for Unity Gateway services (budgets match them); no-op without the script.
     - if [ -f scripts/apply_service_tags.py ]; then python3 scripts/apply_service_tags.py -t staging --bundle-json bundle-staging.json || exit 1; fi
+    - |
+      # `bundle deploy` doesn't ship code to the Apps or start them; `bundle run` does, for every App.
+      for app in $(databricks bundle summary -t staging -o json | python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin).get("resources", {}).get("apps", {})))'); do
+        databricks bundle run "$app" -t staging
+      done
 
 eval_gate:
   stage: deploy
