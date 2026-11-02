@@ -2,22 +2,26 @@
 # MAGIC %md
 # MAGIC # Install agentops-stacks Skills for Genie Code
 # MAGIC
-# MAGIC Uploads the agentops-stacks SKILL.md files to your workspace so Genie Code
-# MAGIC can scaffold new DAB projects and guide them through the full production
-# MAGIC lifecycle.
+# MAGIC Uploads the agentops-stacks skills (each skill's whole directory: SKILL.md
+# MAGIC plus its scripts, reference and resource files) to your workspace so Genie
+# MAGIC Code can scaffold new DAB projects and guide them through the full
+# MAGIC production lifecycle.
 # MAGIC
-# MAGIC Installs nine skills:
+# MAGIC Installs twelve skills:
 # MAGIC - `agentops-bigbook` — advisory reference (Big Book of AgentOps): patterns, anti-patterns, eval, governance
 # MAGIC - `agentops-stacks` — scaffolds a new project via `databricks bundle init`
 # MAGIC - `agentops-lifecycle` — guides an existing scaffold through the 10-step dev→prod lifecycle
 # MAGIC - `add-agent` — adds a second agent to an existing scaffold
+# MAGIC - `add-supervisor` — adds a supervisor that routes across agents (custom LangGraph)
+# MAGIC - `right-size-capability` — decides tool vs MCP server vs skill before you build a capability
 # MAGIC - `vector-search-ops` — operates and troubleshoots the Vector Search component
 # MAGIC - `lakebase-ops` — operates and troubleshoots the Lakebase memory component
 # MAGIC - `uc-functions-ops` — registers, grants, and manages UC function tools
 # MAGIC - `usage-tracking-ops` — tags resources and attaches usage policies for cost attribution
 # MAGIC - `unity-gateway-ops` — adds model, provider, and MCP services to an existing DAB
+# MAGIC - `budget-ops` — sets budgets and spend limits scoped by the project's cost tags (admin handoff)
 # MAGIC
-# MAGIC Destination: `/Workspace/Users/<your_username>/.assistant/skills/<skill-name>/SKILL.md`
+# MAGIC Destination: `/Workspace/Users/<your_username>/.assistant/skills/<skill-name>/`
 # MAGIC
 # MAGIC **Prereqs in your workspace:** the Databricks CLI (already present in
 # MAGIC Genie Code) and the ai-dev-kit plugin skills installed under
@@ -79,9 +83,37 @@ def _upload(w, workspace_path, content):
 
 # ── Main ───────────────────────────────────────────────────────────────────
 
-SKILLS = ["agentops-bigbook", "agentops-stacks", "agentops-lifecycle", "add-agent", "vector-search-ops", "lakebase-ops", "uc-functions-ops", "usage-tracking-ops", "unity-gateway-ops", "budget-ops"]
+# Keep in sync with SKILL_NAMES in install_skills.sh.
+SKILLS = ["agentops-bigbook", "agentops-stacks", "agentops-lifecycle", "add-agent", "add-supervisor", "right-size-capability", "vector-search-ops", "lakebase-ops", "uc-functions-ops", "usage-tracking-ops", "unity-gateway-ops", "budget-ops"]
 
+# Every file each skill ships, relative to plugin/skills/<skill>/. SKILL.md refers
+# to its own scripts/, reference/, resources/ and references/ files, so they all
+# install. tests/test_create_project.py fails if this drifts from plugin/skills/.
 SKILL_FILES = {skill_name: ["SKILL.md"] for skill_name in SKILLS}
+SKILL_FILES["agentops-bigbook"].extend([
+    "resources/anti-patterns.md",
+    "resources/deployment-patterns.md",
+    "resources/devops-principles.md",
+    "resources/evaluation.md",
+    "resources/governance-and-access-control.md",
+    "resources/platform-state.md",
+    "resources/project-pipeline.md",
+    "resources/sources.md",
+    "resources/stakeholder-management.md",
+    "resources/worked-example-telco.md",
+])
+SKILL_FILES["agentops-stacks"].extend([
+    "reference/common-issues.md",
+    "reference/genie-code.md",
+    "reference/post-scaffold.md",
+    "scripts/add_agent.py",
+    "scripts/add_supervisor.py",
+    "scripts/scaffold.sh",
+    "scripts/validate_inputs.py",
+    "scripts/supervisor_templates/agent_supervisor.py.tmpl",
+    "scripts/supervisor_templates/graph_custom.py.tmpl",
+    "scripts/supervisor_templates/tools_supervisor.py.tmpl",
+])
 SKILL_FILES["unity-gateway-ops"].extend([
     "references/model-services.md",
     "references/model-provider-services.md",
@@ -95,7 +127,7 @@ skills_base = f"/Users/{username}/.assistant/skills"
 
 print(f"Username: {username}")
 print(f"Source:   github.com/{GITHUB_OWNER}/{GITHUB_REPO}@{GITHUB_REF}")
-print(f"Target:   /Workspace{skills_base}/<skill>/SKILL.md")
+print(f"Target:   /Workspace{skills_base}/<skill>/")
 print()
 
 for skill_name in SKILLS:
