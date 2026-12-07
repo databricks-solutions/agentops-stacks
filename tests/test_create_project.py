@@ -63,6 +63,16 @@ GO_TEMPLATE_COMBOS = [
         "input_use_uc_functions": "yes",
         "input_usage_policy_id": "1a2b3c4d-1234-5678-9abc-0123456789ab",
     }),
+    ("cost_governance_all_on", {
+        "input_use_vector_search": "yes",
+        "input_use_lakebase": "yes",
+        "input_use_uc_functions": "yes",
+        "input_extra_cost_tags": "cost_center=1234,owner=ml-platform",
+        "input_llm_routing": "gateway",
+        "input_enable_spend_alerts": "yes",
+    }),
+    ("gateway+tags=no", {"input_llm_routing": "gateway", "input_enable_cost_tags": "no"}),
+    ("spend_alerts+tags=no", {"input_enable_spend_alerts": "yes", "input_enable_cost_tags": "no"}),
 ]
 
 
@@ -711,6 +721,62 @@ def test_check_tags_requires_presets():
     assert errors and "presets.tags" in errors[0]
 
 
+def test_spend_monitor_is_opt_in(tmp_path):
+    p = gen(tmp_path)
+    assert not file_exists(p, "resources/spend_monitor.yml")
+    assert not file_exists(p, "src/cost")
+    assert "spend_monitor" not in read_file(p, "databricks.yml")
+    assert "spend_alerts: no" in read_file(p, ".agentops-stacks/manifest.yml")
+
+
+def test_spend_monitor_renders_serverless_alert_job(tmp_path):
+    import yaml
+
+    p = gen(tmp_path, input_enable_spend_alerts="yes")
+    assert "  - ./resources/spend_monitor.yml" in read_file(p, "databricks.yml")
+    config = yaml.safe_load(read_file(p, "resources/spend_monitor.yml"))
+    job = config["resources"]["jobs"]["spend_monitor"]
+    assert "job_clusters" not in job and "new_cluster" not in job["tasks"][0]  # serverless
+    assert job["email_notifications"]["on_failure"] == "${var.spend_alert_emails}"
+    params = job["tasks"][0]["notebook_task"]["base_parameters"]
+    assert params["environment"] == "${bundle.target}"
+    assert config["variables"]["spend_alert_emails"]["type"] == "complex"
+    notebook = read_file(p, "src/cost/spend_monitor.py")
+    assert notebook.startswith("# Databricks notebook source")
+    assert "custom_tags['project'] = :project" in notebook
+    assert "pricing.effective_list.default" in notebook
+    compile(notebook, "spend_monitor.py", "exec")
+    assert "spend_alerts: yes" in read_file(p, ".agentops-stacks/manifest.yml")
+
+
+def test_spend_monitor_needs_cost_tags(tmp_path):
+    p = gen(tmp_path, input_enable_spend_alerts="yes", input_enable_cost_tags="no")
+    assert not file_exists(p, "resources/spend_monitor.yml")
+    assert "spend_monitor" not in read_file(p, "databricks.yml")
+    assert not file_exists(p, "docs/cost-runbook.md")
+
+
+def test_cost_runbook_rendered_with_tags(tmp_path):
+    p = gen(tmp_path)
+    runbook = read_file(p, "docs/cost-runbook.md")
+    assert "budget-ops" in runbook
+    assert "can't attribute or block its LLM spend" in runbook  # direct routing note
+    (tmp_path / "gw").mkdir()
+    gateway = read_file(gen(tmp_path / "gw", input_llm_routing="gateway"), "docs/cost-runbook.md")
+    assert "Gateway rate limits" in gateway
+    assert "can't attribute or block" not in gateway
+
+
+def test_prod_cd_warns_without_budget(tmp_path):
+    prod = read_workflow(gen(tmp_path), "cd-prod")
+    assert "has_budget=true" in prod and "budget_check:" in prod
+    assert "::warning::No governance/budgets.yml" in prod
+    for platform, glob in [("gitlab", ".gitlab/pipelines/*cd-prod.yml"), ("azure_devops", ".azure/devops-pipelines/*.yml")]:
+        (tmp_path / platform).mkdir()
+        content = "\n".join(f.read_text() for f in gen(tmp_path / platform, input_cicd_platform=platform).glob(glob))
+        assert "No governance/budgets.yml" in content, platform
+
+
 def _wire(tmp_path, *args):
     """Copy a tags-on, blank-policy project (generated projects are cached) and run the wiring script."""
     project = tmp_path / "wired"
@@ -840,6 +906,15 @@ def test_validator_rejects_bad_extra_cost_tags(extra, needle):
 def test_validator_accepts_extra_cost_tags():
     errors, _ = _validate(input_extra_cost_tags=EXTRA_TAGS)
     assert not any("extra_cost_tags" in e for e in errors)
+
+
+def test_validator_checks_routing_and_spend_alerts():
+    errors, _ = _validate(input_llm_routing="proxy")
+    assert any("input_llm_routing" in e for e in errors)
+    _, warnings = _validate(input_llm_routing="gateway")
+    assert any("Beta" in w for w in warnings)
+    _, warnings = _validate(input_enable_spend_alerts="yes", input_enable_cost_tags="no")
+    assert any("spend monitor" in w for w in warnings)
 
 
 def test_validator_accepts_null_policy_id():

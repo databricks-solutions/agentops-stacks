@@ -38,6 +38,7 @@ include:
 {{ end }}
 {{ if (eq .input_use_lakebase "yes") }}  - ./resources/lakebase.yml
 {{ end }}{{ if (eq .input_llm_routing "gateway") }}  - ./resources/unity_gateway.yml
+{{ end }}{{ if (and (eq .input_enable_cost_tags "yes") (eq .input_enable_spend_alerts "yes")) }}  - ./resources/spend_monitor.yml
 {{ end }}
 
 resources:

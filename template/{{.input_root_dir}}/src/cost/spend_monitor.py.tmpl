@@ -1,0 +1,74 @@
+# Databricks notebook source
+# MAGIC %md
+# MAGIC # Spend monitor — {{ .input_project_name }}
+# MAGIC
+# MAGIC Sums month-to-date list-price spend for this project and target, using the cost tags
+# MAGIC (`custom_tags.project`, `custom_tags.environment`) in `system.billing.usage`. Fails when
+# MAGIC spend passes the budget so the job's email notification fires. See `docs/cost-runbook.md`.
+# MAGIC
+# MAGIC Spend is list price (no discounts), and billing records can lag by hours. Usage without
+# MAGIC the tags isn't counted: run `scripts/check_tags.py` and wire the usage policy.
+
+# COMMAND ----------
+
+dbutils.widgets.text("project", "{{ .input_project_name }}")
+dbutils.widgets.text("environment", "dev")
+dbutils.widgets.text("monthly_budget_usd", "1000")
+dbutils.widgets.text("results_table", "")
+
+project = dbutils.widgets.get("project")
+environment = dbutils.widgets.get("environment")
+budget_usd = float(dbutils.widgets.get("monthly_budget_usd"))
+results_table = dbutils.widgets.get("results_table")
+WARN_AT = 0.8  # also print a warning at 80% of the budget
+
+# COMMAND ----------
+
+# List price per usage row: match the SKU, cloud, and unit, and the price in
+# effect at the end of the usage window. Column names follow the
+# system.billing.usage and system.billing.list_prices reference.
+BY_PRODUCT = """
+SELECT
+  u.billing_origin_product AS product,
+  SUM(u.usage_quantity * p.pricing.effective_list.default) AS list_cost_usd
+FROM system.billing.usage u
+JOIN system.billing.list_prices p
+  ON u.sku_name = p.sku_name
+  AND u.cloud = p.cloud
+  AND u.usage_unit = p.usage_unit
+  AND u.usage_end_time >= p.price_start_time
+  AND (p.price_end_time IS NULL OR u.usage_end_time < p.price_end_time)
+WHERE u.custom_tags['project'] = :project
+  AND u.custom_tags['environment'] = :environment
+  AND u.usage_date >= date_trunc('MONTH', current_date())
+GROUP BY ALL
+ORDER BY list_cost_usd DESC
+"""
+
+by_product = spark.sql(BY_PRODUCT, args={"project": project, "environment": environment})
+display(by_product)
+spend_usd = sum(float(r["list_cost_usd"] or 0) for r in by_product.collect())
+pct = spend_usd / budget_usd if budget_usd else 0.0
+print(f"{project}/{environment}: ${spend_usd:,.2f} of ${budget_usd:,.2f} this month ({pct:.0%})")
+
+# COMMAND ----------
+
+# Keep a history for trend dashboards and the runbook.
+if results_table:
+    from datetime import datetime, timezone
+
+    spark.createDataFrame(
+        [(datetime.now(timezone.utc), project, environment, spend_usd, budget_usd, pct)],
+        "checked_at timestamp, project string, environment string, "
+        "month_to_date_usd double, budget_usd double, budget_used double",
+    ).write.mode("append").saveAsTable(results_table)
+
+# COMMAND ----------
+
+if pct >= 1:
+    raise RuntimeError(
+        f"{project}/{environment} spent ${spend_usd:,.2f}, over its ${budget_usd:,.2f} monthly budget. "
+        "See docs/cost-runbook.md."
+    )
+if pct >= WARN_AT:
+    print(f"WARNING: {pct:.0%} of the monthly budget used.")

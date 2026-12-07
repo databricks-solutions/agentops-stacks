@@ -54,6 +54,15 @@
     {{ skip (printf `%s/%s` $root_dir `scripts`) }}
 {{ end }}
 
+# Spend monitor needs cost tags to filter on, and is opt-in.
+{{ if (or (eq .input_enable_cost_tags `no`) (eq .input_enable_spend_alerts `no`)) }}
+    {{ skip (printf `%s/%s` $root_dir `resources/spend_monitor.yml`) }}
+    {{ skip (printf `%s/%s` $root_dir `src/cost`) }}
+{{ end }}
+{{ if (eq .input_enable_cost_tags `no`) }}
+    {{ skip (printf `%s/%s` $root_dir `docs/cost-runbook.md`) }}
+{{ end }}
+
 # --- LLM routing ---
 {{ if (eq .input_llm_routing `direct`) }}
     {{ skip (printf `%s/%s` $root_dir `resources/unity_gateway.yml`) }}

@@ -22,6 +22,7 @@ cost:
   tags: {{ .input_enable_cost_tags }}
   usage_policy: {{ if (and (eq .input_enable_cost_tags "yes") .input_usage_policy_id) }}set{{ else }}unset{{ end }}
   llm_routing: {{ .input_llm_routing }}
+  spend_alerts: {{ if (and (eq .input_enable_cost_tags "yes") (eq .input_enable_spend_alerts "yes")) }}yes{{ else }}no{{ end }}
   budgets: none
 
 # Registered agents (add new agents here or via /add-agent skill)

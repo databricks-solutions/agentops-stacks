@@ -31,7 +31,7 @@ USAGE_POLICY_ID_PATTERN = re.compile(
 )
 # Keep in sync with input_extra_cost_tags in databricks_template_schema.json.
 EXTRA_COST_TAGS_PATTERN = re.compile(
-    r"^$|^[A-Za-z0-9_.:@+-]+=[A-Za-z0-9_.:@+/-]*(,[A-Za-z0-9_.:@+-]+=[A-Za-z0-9_.:@+/-]*)*$"
+    r"^$|^[A-Za-z0-9_.:@+-]+=[A-Za-z0-9_.:@+-]*(,[A-Za-z0-9_.:@+-]+=[A-Za-z0-9_.:@+-]*)*$"
 )
 RESERVED_COST_TAG_KEYS = {"project", "environment", "agent"}
 
@@ -162,6 +162,25 @@ def validate(config: dict) -> tuple[list[str], list[str]]:
                 "input_extra_cost_tags is set but cost tags are disabled. "
                 "The extra tags will be ignored."
             )
+
+    llm_routing = config.get("input_llm_routing", "direct")
+    if llm_routing not in {"direct", "gateway"}:
+        errors.append(f"Invalid input_llm_routing '{llm_routing}'. Must be 'direct' or 'gateway'.")
+    elif llm_routing == "gateway":
+        warnings.append(
+            "input_llm_routing is 'gateway': the bundle model_services resource is Beta and the "
+            "workspace needs Unity Gateway. The app's service principal also needs USE CATALOG "
+            "and USE SCHEMA on the project schema."
+        )
+
+    spend_alerts = config.get("input_enable_spend_alerts", "no")
+    if spend_alerts not in YES_NO:
+        errors.append(f"Invalid input_enable_spend_alerts '{spend_alerts}'. Must be 'yes' or 'no'.")
+    elif spend_alerts == "yes" and cost_tags == "no":
+        warnings.append(
+            "input_enable_spend_alerts is 'yes' but cost tags are disabled. "
+            "The spend monitor filters on tags, so it won't be created."
+        )
 
     # --- Eval dataset source ---
     eval_source = config.get("input_eval_dataset_source", "synthetic")

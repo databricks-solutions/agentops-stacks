@@ -57,3 +57,13 @@ governance_check:
         echo "governance/posture.md exists but is empty." >&2
         exit 1
       fi
+
+# Prod spend should be covered by a budget. Warn, don't fail: budgets are
+# applied by an admin outside this pipeline (budget-ops skill).
+budget_check:
+  stage: deploy
+  needs: [deploy_prod]
+  allow_failure: true
+  before_script: []
+  script:
+    - if [ ! -f governance/budgets.yml ]; then echo "No governance/budgets.yml. Prod spend has no budget; see docs/cost-runbook.md." >&2; exit 1; fi
