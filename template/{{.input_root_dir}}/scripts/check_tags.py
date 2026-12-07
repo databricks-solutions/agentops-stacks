@@ -38,7 +38,7 @@ TAG_FIELDS = {
 }
 # Serverless resources that bill only under their usage policy's tags.
 POLICY_ONLY = {"apps", "vector_search_endpoints"}
-SERVICE_TAGGED = {"model_services", "mcp_services"}
+SERVICE_TAGGED = {"model_services", "model_provider_services", "mcp_services"}
 
 
 def _get(obj, path):

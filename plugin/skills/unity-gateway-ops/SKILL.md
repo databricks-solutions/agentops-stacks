@@ -148,7 +148,7 @@ Do not create, update, or delete Unity Gateway resources with product-specific
 CLI commands, REST calls, or SDK methods. DAB configuration is the source of
 truth.
 
-One exception: **service tags**. Model and MCP services have no `tags` field in
+One exception: **service tags**. Gateway services have no `tags` field in
 the bundle schema, so the project's `scripts/apply_service_tags.py` applies the
 bundle's `presets.tags` as Unity Catalog tags after each deploy (CI runs it). It
 only adds or updates those tag keys. See [Cost attribution and spend
@@ -467,9 +467,10 @@ lives in the bundle.
 | Service tags | Attribution. Every request through the service inherits them in `system.billing.usage.custom_tags` and `system.ai_gateway.usage.endpoint_tags` | `scripts/apply_service_tags.py` after deploy |
 | Unity Gateway budget | Monthly or daily spend threshold that alerts and can block (approximately, not an exact cap). Budgets match **service tags**, not request tags | Account or workspace admin, via the `budget-ops` skill |
 
-- Tag every new model or MCP service with the project's cost tags. Without
-  them its spend isn't in any tag-scoped budget. Provider services have no tag
-  entity type; tag the model services that route to them.
+- Tag every new model, model provider, or MCP service with the project's cost
+  tags. Without them its spend isn't in any tag-scoped budget. The script tags
+  all three types; budgets attribute LLM spend to the model service the caller
+  invokes.
 - Setting tags needs ownership of the service (the deployer), or `APPLY TAG`
   with `USE CATALOG` and `USE SCHEMA`. Governed tag keys also need `ASSIGN` on
   the tag policy.

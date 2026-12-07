@@ -76,6 +76,12 @@ def test_gateway_scaffolds_model_service_and_points_agent_at_it(tmp_path):
     assert "  - ./resources/unity_gateway.yml" in read_file(p, "databricks.yml")
     service = yaml.safe_load(read_file(p, "resources/unity_gateway.yml"))["resources"]["model_services"]["llm"]
     assert service["model_service_id"] == SERVICE_ID
+    destination = service["config"]["routing"]["destinations"][0]
+    assert destination["pay_per_token_config"]["model"] == "models/system.ai.${var.llm_model}"
+    gateway = yaml.safe_load(read_file(p, "resources/unity_gateway.yml"))
+    # Verified against a workspace: Databricks' system.ai.claude-sonnet-4-5 service
+    # routes to models/system.ai.databricks-claude-sonnet-4-5.
+    assert gateway["variables"]["llm_model"]["default"] == "databricks-claude-sonnet-4-5"
     assert service["parent"] == "schemas/${var.catalog}.${resources.schemas.project_schema.name}"
     keys = {r["key"] for r in service["config"]["rate_limits"]}
     assert keys == {"RATE_LIMIT_KEY_SERVICE", "RATE_LIMIT_KEY_USER_DEFAULT"}
@@ -130,9 +136,14 @@ def test_apply_service_tags_finds_services_and_tags():
     mod = _load(SCRIPTS / "apply_service_tags.py", "apply_service_tags")
     config = _bundle(
         model_services={"llm": {"parent": "schemas/cat.sch", "model_service_id": "p-llm"}},
+        model_provider_services={"oai": {"parent": "schemas/cat.sch", "model_provider_service_id": "p-oai"}},
         mcp_services={"tools": {"parent": "schemas/cat.sch", "mcp_service_id": "p-tools"}},
     )
-    assert list(mod.services(config)) == [("model-services", "cat.sch.p-llm"), ("mcp-services", "cat.sch.p-tools")]
+    assert list(mod.services(config)) == [
+        ("model-services", "cat.sch.p-llm"),
+        ("model-provider-services", "cat.sch.p-oai"),
+        ("mcp-services", "cat.sch.p-tools"),
+    ]
     assert mod.desired_tags(config) == {"project": "p", "environment": "staging"}
 
 

@@ -10,9 +10,11 @@
 # catalog share one service. Manage it with the unity-gateway-ops skill.
 variables:
   llm_model:
-    description: Databricks-managed model (in system.ai) the model service routes to
-    # TODO: confirm the exact name in Catalog Explorer > system > ai.
-    default: claude-sonnet-4-5
+    description: Databricks-hosted pay-per-token model (system.ai) the model service routes to
+    # The destination is the model, not Databricks' own system.ai model service:
+    # system.ai.claude-sonnet-4-5 (a service) routes to
+    # models/system.ai.databricks-claude-sonnet-4-5 (this value).
+    default: databricks-claude-sonnet-4-5
 
 resources:
   model_services:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Apply the bundle's cost tags to its Unity Gateway services as service tags.
 
-Unity Gateway model and MCP services are Unity Catalog securables with no tag
+Unity Gateway model, model provider, and MCP services are Unity Catalog securables with no tag
 field in the bundle schema yet, so `bundle deploy` can't tag them. Budgets
 match *service tags*, so an untagged service is LLM spend no budget sees.
 CI runs this right after `databricks bundle deploy`; remove it once
@@ -23,8 +23,16 @@ import json
 import subprocess
 import sys
 
-ENTITY_TYPES = {"model_services": "model-services", "mcp_services": "mcp-services"}
-ID_FIELDS = {"model_services": "model_service_id", "mcp_services": "mcp_service_id"}
+ENTITY_TYPES = {
+    "model_services": "model-services",
+    "model_provider_services": "model-provider-services",
+    "mcp_services": "mcp-services",
+}
+ID_FIELDS = {
+    "model_services": "model_service_id",
+    "model_provider_services": "model_provider_service_id",
+    "mcp_services": "mcp_service_id",
+}
 
 
 def _cli(*args):
