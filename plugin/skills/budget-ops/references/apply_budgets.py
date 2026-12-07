@@ -7,7 +7,8 @@ script turns the project's declarative spec into `databricks account budgets`
 calls so the admin step is reviewable and repeatable.
 
 Per target it can create two budgets, both filtered on the project's cost tags
-(project=<bundle name>, environment=<target>, plus any `filter_tags`):
+(<project key>=<project name>, environment=<target>, plus any `filter_tags`;
+the project key is `cost.project_tag_key` in the manifest, default "project"):
 
   <project>-<target>-all      all resources, alert-only (email)
   <project>-<target>-gateway  Unity Gateway spend; the last shared threshold can
@@ -110,8 +111,8 @@ def _per_user_alert(cfg, where):
     return [alert]
 
 
-def _filter(project, target, spec):
-    tags = {"project": project, "environment": target, **(spec.get("filter_tags") or {})}
+def _filter(project, target, spec, project_key="project"):
+    tags = {project_key: project, "environment": target, **(spec.get("filter_tags") or {})}
     result = {"tags": [
         {"key": k, "value": {"operator": "IN", "values": [str(v)]}} for k, v in tags.items()
     ]}
@@ -123,7 +124,7 @@ def _filter(project, target, spec):
     return result
 
 
-def build_budgets(project, spec, only_target=None):
+def build_budgets(project, spec, only_target=None, project_key="project"):
     """Return a list of create-request bodies ({"budget": {...}}) for the spec."""
     if spec.get("version") != 1:
         raise SpecError("governance/budgets.yml: version must be 1")
@@ -138,7 +139,7 @@ def build_budgets(project, spec, only_target=None):
     bodies = []
     for target, cfg in targets.items():
         where = f"targets.{target}"
-        filt = _filter(project, target, spec)
+        filt = _filter(project, target, spec, project_key)
         if cfg.get("all_resources"):
             alerts = _shared_alerts(cfg["all_resources"], recipients, f"{where}.all_resources")
             if not alerts:
@@ -206,6 +207,11 @@ def _project_name():
     return match.group(1)
 
 
+def _project_tag_key():
+    match = re.search(r"(?m)^  project_tag_key:\s*(\S+)", MANIFEST_FILE.read_text())
+    return match.group(1) if match else "project"
+
+
 def _record_in_manifest():
     content = MANIFEST_FILE.read_text()
     updated = re.sub(r"(?m)^  budgets: none$", "  budgets: governance/budgets.yml", content)
@@ -227,7 +233,8 @@ def main():
     except ImportError:
         sys.exit("apply_budgets.py needs PyYAML: pip install pyyaml")
     try:
-        bodies = build_budgets(_project_name(), yaml.safe_load(SPEC_FILE.read_text()) or {}, args.target)
+        bodies = build_budgets(_project_name(), yaml.safe_load(SPEC_FILE.read_text()) or {}, args.target,
+                               _project_tag_key())
     except (SpecError, FileNotFoundError) as exc:
         sys.exit(f"error: {exc}")
 

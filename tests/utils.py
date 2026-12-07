@@ -31,6 +31,7 @@ DEFAULT_PARAMS = {
     "input_uc_functions_exist": "no",
     "input_enable_cost_tags": "yes",
     "input_usage_policy_id": "",
+    "input_project_tag_key": "project",
     "input_extra_cost_tags": "",
     "input_llm_routing": "direct",
     "input_enable_spend_alerts": "no",

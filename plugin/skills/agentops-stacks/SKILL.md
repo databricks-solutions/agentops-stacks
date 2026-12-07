@@ -100,7 +100,8 @@ Confirm or ask only for inputs not inferred:
 9. **enable_cost_tags**: `yes`/`no` (default `yes`). Tags every taggable resource with `project`, `environment` (bundle target), and `agent` (experiments) so usage can be attributed in `system.billing.usage`. With `no`, nothing is tagged.
    - If yes → **usage_policy_id**: "Do you have an existing serverless usage policy ID to attribute serverless usage (Apps, Vector Search, Lakebase)? Leave blank if not." It must be a UUID or blank.
    - **Never create a usage policy yourself.** Creating one needs a workspace admin (or the "Serverless usage policy: Manager" permission). If the user has no ID, leave it blank. The scaffold renders the `budget_policy_id` lines commented out, plus `scripts/create_usage_policy.sh` (create + wire), `scripts/enable_usage_policy.py` (wire existing IDs), and `docs/usage-tracking.md` with creation steps. Point them there in Phase 7, or to the `usage-tracking-ops` skill.
-   - If yes → **extra_cost_tags**: "Does your org require other tag keys for cost reporting or budgets (e.g. `cost_center`, `owner`)? Give them as `key=value,key=value`, or leave blank." No spaces. `project`, `environment`, and `agent` are reserved. The scaffold applies them everywhere `project`/`environment` go: `presets.tags`, Lakebase `custom_tags`, the usage policy, and Unity Gateway service tags.
+   - If yes → **project_tag_key** (default `project`): "Which tag key should carry the project name? Keep `project` unless your org already governs that key for something else." In an account where `project` is a governed tag with a fixed value list, Unity Gateway service tags with a new project name are rejected, and Gateway budgets can't see the spend. Use a key the team controls (for example `team-project`), with the project name added to its allowed values if it's governed.
+   - If yes → **extra_cost_tags**: "Does your org require other tag keys for cost reporting or budgets (e.g. `cost_center`, `owner`)? Give them as `key=value,key=value`, or leave blank." No spaces. The project key, `environment`, and `agent` are reserved. The scaffold applies them everywhere `project`/`environment` go: `presets.tags`, Lakebase `custom_tags`, the usage policy, and Unity Gateway service tags.
    - If yes → **enable_spend_alerts**: `yes`/`no` (default `no`). Adds a daily serverless job that fails and emails when month-to-date list-price spend for this project and target passes a monthly budget. It's alert-only; its identity needs `SELECT` on `system.billing`.
    - Budgets and hard spend limits aren't scaffold inputs: they need an admin. After scaffolding, offer the `budget-ops` skill.
    - Call these "usage policies", not "budget policies". A usage policy attributes spend. It doesn't limit it; spend limits are budgets (see the `budget-ops` skill). The bundle field is still named `budget_policy_id`.
@@ -133,6 +134,7 @@ Write all collected inputs to `/tmp/agentops-stacks-inputs.json` using these exa
   "input_uc_functions_exist": "yes|no",
   "input_enable_cost_tags": "yes|no",
   "input_usage_policy_id": "<uuid or empty string>",
+  "input_project_tag_key": "<tag key, default project>",
   "input_extra_cost_tags": "<key=value,key=value or empty string>",
   "input_enable_spend_alerts": "yes|no",
   "input_llm_routing": "direct|gateway",
@@ -140,7 +142,7 @@ Write all collected inputs to `/tmp/agentops-stacks-inputs.json` using these exa
 }
 ```
 
-Omit conditional keys whose parent is `no` (e.g. omit `input_has_chunked_table` if `input_use_vector_search` is `no`, and `input_usage_policy_id`/`input_extra_cost_tags`/`input_enable_spend_alerts` if `input_enable_cost_tags` is `no`). The schema defaults handle those. Validate:
+Omit conditional keys whose parent is `no` (e.g. omit `input_has_chunked_table` if `input_use_vector_search` is `no`, and `input_usage_policy_id`/`input_project_tag_key`/`input_extra_cost_tags`/`input_enable_spend_alerts` if `input_enable_cost_tags` is `no`). The schema defaults handle those. Validate:
 
 ```bash
 python scripts/validate_inputs.py --config /tmp/agentops-stacks-inputs.json

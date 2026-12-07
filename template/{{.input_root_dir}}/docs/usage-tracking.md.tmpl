@@ -13,11 +13,11 @@ References: [Use tags to attribute and track usage](https://docs.databricks.com/
 
 | Tag key | Value | Applied to |
 |---|---|---|
-| `project` | `{{ .input_project_name }}` | Every taggable resource and the usage policy |
+| `{{ .input_project_tag_key }}` | `{{ .input_project_name }}` | Every taggable resource and the usage policy |
 | `environment` | `${bundle.target}` (`dev` / `staging` / `prod`) | Every taggable resource and the usage policy |
 | `agent` | agent name | Per-agent MLflow experiments{{ if (eq .input_llm_routing `gateway`) }}, and the Gateway request-tags header{{ end }} |
 {{- if .input_extra_cost_tags }}
-| Extra tags | `{{ .input_extra_cost_tags }}` | Same as `project` and `environment` |
+| Extra tags | `{{ .input_extra_cost_tags }}` | Same as `{{ .input_project_tag_key }}` and `environment` |
 {{- end }}
 
 The cost tags are defined once, in `presets.tags` in `databricks.yml`. Change or
@@ -98,7 +98,7 @@ In the workspace, click your username → **Settings** → **Compute**, and next
 on the policy's page. With an account-level CLI profile you can also run
 `databricks account budget-policy list -p <account-profile>`.
 
-The policy must carry the tags `project = {{ .input_project_name }}` and
+The policy must carry the tags `{{ .input_project_tag_key }} = {{ .input_project_name }}` and
 `environment = <environment>`. Serverless usage (Apps, Vector Search, Lakebase)
 takes its tags from the policy only, so an untagged policy attaches without
 errors and attributes nothing. To check, open the policy (see above), or look
@@ -116,7 +116,7 @@ additionally requires the account-level **Billing admin** role.
 1. Click your username in the top bar → **Settings** → **Compute**.
 2. Next to **Serverless usage policies**, click **Manage**, then **Create**.
 3. Name it `{{ .input_project_name }}-<environment>` and add the custom tags
-   `project = {{ .input_project_name }}` and `environment = <environment>`.
+   `{{ .input_project_tag_key }} = {{ .input_project_name }}` and `environment = <environment>`.
 4. Repeat for each environment you want to split usage by.
 5. Wire the IDs in (next section).
 
@@ -129,7 +129,7 @@ databricks auth login --host <accounts-console-url> --account-id <account-id> -p
 ```
 
 This creates `{{ .input_project_name }}-dev`, `-staging`, and `-prod` policies tagged with
-`project` and `environment`, then wires their IDs into the bundle (next section).
+`{{ .input_project_tag_key }}` and `environment`, then wires their IDs into the bundle (next section).
 
 ### Wire policy IDs into the bundle
 
@@ -200,7 +200,7 @@ Keep new resources consistent with the scheme:
 | Job, job cluster, pipeline, cluster, instance pool, SQL warehouse | Nothing: `presets.tags` applies the cost tags |
 | Existing all-purpose cluster (`existing_cluster_id`) | Set the same `custom_tags` on the cluster itself; the job can't tag it |
 | Serverless job or pipeline | `budget_policy_id: ${var.usage_policy_id}` for billing (job-triggered pipelines don't inherit the job's policy) |
-| Model serving endpoint | `tags: [{key: project, value: ...}, ...]` with every cost key, plus `budget_policy_id: ${var.usage_policy_id}` |
+| Model serving endpoint | `tags: [{key: {{ .input_project_tag_key }}, value: ...}, ...]` with every cost key, plus `budget_policy_id: ${var.usage_policy_id}` |
 | Lakebase database instance (`database_instances`) | `custom_tags` with every cost key |
 | App or Vector Search endpoint | `budget_policy_id: ${var.usage_policy_id}` |
 | Unity Gateway model or MCP service | Nothing in the bundle: `scripts/apply_service_tags.py` tags it after deploy |
@@ -228,7 +228,7 @@ LEFT JOIN system.billing.list_prices p
  AND u.cloud = p.cloud
  AND u.usage_start_time >= p.price_start_time
  AND (p.price_end_time IS NULL OR u.usage_end_time <= p.price_end_time)
-WHERE u.custom_tags['project'] = '{{ .input_project_name }}'
+WHERE u.custom_tags['{{ .input_project_tag_key }}'] = '{{ .input_project_name }}'
   AND u.usage_date >= current_date() - INTERVAL 30 DAYS
 GROUP BY ALL
 ORDER BY u.usage_date DESC, est_list_cost DESC;

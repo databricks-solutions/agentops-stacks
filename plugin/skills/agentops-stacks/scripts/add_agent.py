@@ -96,7 +96,15 @@ def usage_tracking_snippets(content: str, project_name: str, agent_name: str) ->
     """
     if not re.search(r"^  usage_policy_id:", content, re.MULTILINE):
         return "", ""
-    experiment_tags = f"""
+    if re.search(r"^presets:\n  tags:", content, re.MULTILINE):
+        # presets.tags supplies the project and environment keys (whatever the
+        # project's key names are); only the agent tag is per-experiment.
+        experiment_tags = f"""
+      tags:
+        - key: agent
+          value: {agent_name}"""
+    else:
+        experiment_tags = f"""
       tags:
         - key: project
           value: {project_name}

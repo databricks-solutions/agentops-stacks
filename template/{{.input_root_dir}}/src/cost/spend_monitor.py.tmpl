@@ -3,7 +3,7 @@
 # MAGIC # Spend monitor — {{ .input_project_name }}
 # MAGIC
 # MAGIC Sums month-to-date list-price spend for this project and target, using the cost tags
-# MAGIC (`custom_tags.project`, `custom_tags.environment`) in `system.billing.usage`. Fails when
+# MAGIC (`custom_tags.{{ .input_project_tag_key }}`, `custom_tags.environment`) in `system.billing.usage`. Fails when
 # MAGIC spend passes the budget so the job's email notification fires. See `docs/cost-runbook.md`.
 # MAGIC
 # MAGIC Spend is list price (no discounts), and billing records can lag by hours. Usage without
@@ -38,7 +38,7 @@ JOIN system.billing.list_prices p
   AND u.usage_unit = p.usage_unit
   AND u.usage_end_time >= p.price_start_time
   AND (p.price_end_time IS NULL OR u.usage_end_time < p.price_end_time)
-WHERE u.custom_tags['project'] = :project
+WHERE u.custom_tags['{{ .input_project_tag_key }}'] = :project
   AND u.custom_tags['environment'] = :environment
   AND u.usage_date >= date_trunc('MONTH', current_date())
 GROUP BY ALL

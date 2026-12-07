@@ -635,6 +635,35 @@ def test_invalid_extra_cost_tags_rejected(tmp_path, extra):
         gen(tmp_path, input_extra_cost_tags=extra)
 
 
+def test_custom_project_tag_key_used_everywhere(tmp_path):
+    """Accounts that govern 'project' need a team-owned key; it must replace 'project' on every channel."""
+    import yaml
+
+    p = gen(tmp_path, input_project_tag_key="sk-project", input_extra_cost_tags="project=legacy",
+            input_enable_spend_alerts="yes", **ALL_COMPONENTS)
+    assert _presets_tags(p) == {
+        "sk-project": DEFAULT_PROJECT_NAME, "environment": "${bundle.target}", "project": "legacy",
+    }
+    lakebase = yaml.safe_load(read_file(p, "resources/lakebase.yml"))
+    keys = [t["key"] for t in lakebase["resources"]["postgres_projects"]["memory"]["custom_tags"]]
+    assert keys == ["sk-project", "environment", "project"]
+    assert '{"key": "sk-project", "value": "${PROJECT}"}' in read_file(p, "scripts/create_usage_policy.sh")
+    assert "custom_tags['sk-project'] = :project" in read_file(p, "src/cost/spend_monitor.py")
+    assert "custom_tags['sk-project']" in read_file(p, "docs/usage-tracking.md")
+    assert "  project_tag_key: sk-project" in read_file(p, ".agentops-stacks/manifest.yml")
+
+
+@pytest.mark.parametrize("params", [
+    {"input_project_tag_key": "environment"},
+    {"input_project_tag_key": "agent"},
+    {"input_project_tag_key": "bad key"},
+    {"input_project_tag_key": "sk-project", "input_extra_cost_tags": "sk-project=x"},
+], ids=["environment", "agent", "space", "extra_repeats_key"])
+def test_invalid_project_tag_key_rejected(tmp_path, params):
+    with pytest.raises(RuntimeError):
+        gen(tmp_path, **params)
+
+
 def test_check_tags_script_rendered_and_wired_in_ci(tmp_path):
     p = gen(tmp_path)
     assert file_exists(p, "scripts/check_tags.py")
@@ -915,6 +944,15 @@ def test_validator_checks_routing_and_spend_alerts():
     assert any("Beta" in w for w in warnings)
     _, warnings = _validate(input_enable_spend_alerts="yes", input_enable_cost_tags="no")
     assert any("spend monitor" in w for w in warnings)
+
+
+def test_validator_checks_project_tag_key():
+    errors, _ = _validate(input_project_tag_key="environment")
+    assert any("project_tag_key" in e for e in errors)
+    errors, _ = _validate(input_project_tag_key="sk-project", input_extra_cost_tags="sk-project=x")
+    assert any("reserved" in e for e in errors)
+    errors, _ = _validate(input_project_tag_key="sk-project", input_extra_cost_tags="project=x")
+    assert not any("extra_cost_tags" in e for e in errors)
 
 
 def test_validator_accepts_null_policy_id():

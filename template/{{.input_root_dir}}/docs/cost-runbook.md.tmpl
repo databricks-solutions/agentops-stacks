@@ -46,8 +46,8 @@ targets:
 | Alert | First check | Actions |
 |---|---|---|
 | Gateway budget threshold or block | `system.ai_gateway.usage` for this service by caller | Lower `rate_limits`; fix retry loops or prompt growth; add a per-user cap. To raise the limit, edit `governance/budgets.yml` and rerun `apply_budgets.py --replace` |
-| Account budget or spend monitor | `system.billing.usage` by `billing_origin_product` and `usage_metadata` for `custom_tags['project'] = '{{ .input_project_name }}'` | Find the product that grew: scale down Lakebase or Vector Search, stop runaway jobs, check agent traffic |
-| Untagged spend | Rows with this project's resources but no `project` tag | Run `scripts/check_tags.py`; wire the usage policy (`scripts/enable_usage_policy.py`); rerun `scripts/apply_service_tags.py` |
+| Account budget or spend monitor | `system.billing.usage` by `billing_origin_product` and `usage_metadata` for `custom_tags['{{ .input_project_tag_key }}'] = '{{ .input_project_name }}'` | Find the product that grew: scale down Lakebase or Vector Search, stop runaway jobs, check agent traffic |
+| Untagged spend | Rows with this project's resources but no `{{ .input_project_tag_key }}` tag | Run `scripts/check_tags.py`; wire the usage policy (`scripts/enable_usage_policy.py`); rerun `scripts/apply_service_tags.py` |
 | HTTP 429 from the agent | Gateway rate limit reached | Expected under load; raise the limit in `resources/unity_gateway.yml` if the traffic is legitimate |
 
 ## Close the loop

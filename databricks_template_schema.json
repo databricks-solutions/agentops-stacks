@@ -115,8 +115,21 @@
         }
       }
     },
-    "input_extra_cost_tags": {
+    "input_project_tag_key": {
       "order": 14,
+      "type": "string",
+      "description": "\nTag key that carries the project name on every resource (value: the project name). Use your org's key if 'project' is already governed by someone else, e.g. team-project. Budgets filter on this key.\ninput_project_tag_key",
+      "default": "project",
+      "pattern": "^[A-Za-z0-9_.:@+-]+$",
+      "pattern_match_failure_message": "Tag keys may only contain letters, digits, and _ . : @ + -",
+      "skip_prompt_if": {
+        "properties": {
+          "input_enable_cost_tags": { "const": "no" }
+        }
+      }
+    },
+    "input_extra_cost_tags": {
+      "order": 15,
       "type": "string",
       "description": "\nExtra cost-attribution tags applied with project and environment to every taggable resource, the usage policy, and Unity Gateway services, as key=value pairs separated by commas (e.g. cost_center=1234,owner=ml-platform). Use your org's required tag keys so account budgets can filter on them. Leave blank for none.\ninput_extra_cost_tags",
       "default": "",
@@ -129,14 +142,14 @@
       }
     },
     "input_llm_routing": {
-      "order": 15,
+      "order": 16,
       "type": "string",
       "description": "\nHow the agent calls its LLM.\n  direct — call the Databricks Model Serving endpoint directly (current default)\n  gateway — route through a Unity Gateway model service owned by this project. Adds per-service rate limits and service tags, so Unity Gateway budgets can alert on and block this project's LLM spend. Preview: the bundle model_services resource is Beta and requires Unity Gateway in the workspace.\ninput_llm_routing",
       "default": "direct",
       "enum": ["direct", "gateway"]
     },
     "input_enable_spend_alerts": {
-      "order": 16,
+      "order": 17,
       "type": "string",
       "description": "\nAdd a daily serverless job that sums this project's month-to-date list-price spend from system.billing.usage (by cost tags) and fails, notifying you, when it passes a monthly budget. Alert-only: it never stops resources. The job's identity needs SELECT on system.billing.\ninput_enable_spend_alerts",
       "default": "no",
@@ -148,7 +161,7 @@
       }
     },
     "input_eval_dataset_source": {
-      "order": 17,
+      "order": 18,
       "type": "string",
       "description": "\nHow to create the evaluation dataset for this agent.\n  synthetic — generate a golden dataset using an LLM simulator\n  manual — scaffold a notebook with example rows to fill in manually\n  production_traces — build from production traces filtered by tag\n  existing — skip dataset creation (you already have one)\ninput_eval_dataset_source",
       "default": "synthetic",

@@ -33,6 +33,10 @@ References: [Use tags to attribute and track usage](https://docs.databricks.com/
 | `agent` | agent name | per-agent MLflow experiments |
 | extras | `input_extra_cost_tags` (e.g. `cost_center`) | same as `project`/`environment` |
 
+The project key is configurable (`input_project_tag_key`, recorded as `cost.project_tag_key` in the
+manifest). Use it wherever this skill says `project`. Pick a team-owned key when the account already
+governs `project`: governed tags reject unlisted values on Unity Gateway service tags.
+
 The map is defined once, in `presets.tags` in `databricks.yml` (projects scaffolded before this
 have per-resource tags instead; see operation 2). `presets.tags` reaches jobs (and job clusters),
 pipelines, clusters, instance pools, SQL warehouses, experiments, and models, filling only keys a
@@ -217,6 +221,7 @@ experiment `agent` tag. Estimates use list price. Your negotiated rate may diffe
 |---|---|---|
 | Deploy: permission denied on `budget_policy_id` | Deploying identity lacks **User** on the policy | Grant User on the policy to the user/SP (step 1.4) |
 | Deploy: policy not found / invalid ID | Wrong account or a typo | Re-check `usage_policy_id` per target, then `databricks account budget-policy get <id>` |
+| `apply_service_tags.py`: "not an allowed value for tag policy key" | The key is a governed tag and the value isn't in its allowed list (an empty list allows nothing) | Add the value to the tag policy (`MANAGE` on it), or scaffold with a team-owned `input_project_tag_key` |
 | Usage stopped being tagged, deploys still succeed | The policy was deleted. Resources keep its ID, but it applies no tags | Create a new policy and wire its ID in (step 1) |
 | Resource got a policy you didn't set | The deployer has access to policies, so one is applied by default (the only one, or the alphabetically first) | Set `budget_policy_id` explicitly |
 | Serverless pipeline tags lag after a policy change | Pipeline is in development mode | Expected: up to 24 hours to propagate |

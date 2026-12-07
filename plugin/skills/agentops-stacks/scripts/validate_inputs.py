@@ -33,7 +33,7 @@ USAGE_POLICY_ID_PATTERN = re.compile(
 EXTRA_COST_TAGS_PATTERN = re.compile(
     r"^$|^[A-Za-z0-9_.:@+-]+=[A-Za-z0-9_.:@+-]*(,[A-Za-z0-9_.:@+-]+=[A-Za-z0-9_.:@+-]*)*$"
 )
-RESERVED_COST_TAG_KEYS = {"project", "environment", "agent"}
+TAG_KEY_PATTERN = re.compile(r"^[A-Za-z0-9_.:@+-]+$")
 
 
 def validate(config: dict) -> tuple[list[str], list[str]]:
@@ -141,6 +141,16 @@ def validate(config: dict) -> tuple[list[str], list[str]]:
             "See docs/usage-tracking.md in the generated project."
         )
 
+    project_key = config.get("input_project_tag_key") or "project"
+    if not isinstance(project_key, str) or not TAG_KEY_PATTERN.fullmatch(project_key):
+        errors.append(
+            f"Invalid project_tag_key {project_key!r}. Use letters, digits, and _ . : @ + - only."
+        )
+        project_key = "project"
+    elif project_key in {"environment", "agent"}:
+        errors.append(f"project_tag_key can't be {project_key!r}; that key is set automatically.")
+    reserved_keys = {project_key, "environment", "agent"}
+
     extra_tags = config.get("input_extra_cost_tags") or ""
     if not isinstance(extra_tags, str) or not EXTRA_COST_TAGS_PATTERN.fullmatch(extra_tags):
         errors.append(
@@ -149,7 +159,7 @@ def validate(config: dict) -> tuple[list[str], list[str]]:
         )
     elif extra_tags:
         keys = [pair.split("=", 1)[0] for pair in extra_tags.split(",")]
-        reserved = sorted(RESERVED_COST_TAG_KEYS.intersection(keys))
+        reserved = sorted((reserved_keys).intersection(keys))
         if reserved:
             errors.append(
                 f"extra_cost_tags can't set reserved key(s) {', '.join(reserved)}; "

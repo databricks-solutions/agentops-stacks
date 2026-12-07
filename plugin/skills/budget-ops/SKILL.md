@@ -48,8 +48,14 @@ an account-level profile with the right role.
    Unity Gateway services from `unity-gateway-ops`), and CI runs
    `scripts/apply_service_tags.py`. Unity Gateway budgets match **service
    tags** only. An agent calling a serving endpoint directly isn't covered.
-5. Note the tag values budgets will match: `project` = bundle name,
+5. Note the tag values budgets will match: `<project_tag_key>` (from the
+   manifest's `cost:` block, default `project`) = bundle name, and
    `environment` = target name. They're case-sensitive.
+6. If the account governs those keys, the values must be allowed. Unity
+   Catalog rejects a service tag whose value isn't in the tag policy, and the
+   Gateway budget then sees nothing. Check with
+   `databricks tag-policies get-tag-policy <key>`; an empty value list allows
+   no values. Adding a value needs `MANAGE` on the tag policy.
 
 ## Workflow
 
@@ -122,7 +128,7 @@ When the user can't apply budgets, give them this to send:
 > `pip install pyyaml && python3 scripts/apply_budgets.py -p <account-profile> --dry-run`,
 > review the bodies, then rerun without `--dry-run`. It creates budgets named
 > `<project>-<target>-all` and `<project>-<target>-gateway`, filtered on tags
-> `project=<project>` and `environment=<target>`. Spec: `governance/budgets.yml`.
+> `<project_tag_key>=<project>` and `environment=<target>`. Spec: `governance/budgets.yml`.
 > Alternatively, create them on the account console's budgets page with
 > the same thresholds and tag filters. Please also grant me Budget Viewer on each.
 

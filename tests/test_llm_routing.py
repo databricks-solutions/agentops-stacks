@@ -219,6 +219,13 @@ def test_add_agent_grants_gateway_execute(tmp_path):
     ]
 
 
+def test_add_agent_relies_on_presets_for_cost_tags(tmp_path):
+    p = _add_agent(tmp_path, gen(tmp_path, input_project_tag_key="sk-project"))
+    config = yaml.safe_load(read_file(p, "databricks.yml"))
+    tags = config["resources"]["experiments"]["second_agent_experiment"]["tags"]
+    assert tags == [{"key": "agent", "value": "second_agent"}]
+
+
 def test_add_agent_direct_project_has_no_gateway_file(tmp_path):
     p = _add_agent(tmp_path, gen(tmp_path))
     assert not file_exists(p, "resources/unity_gateway.yml")

@@ -94,6 +94,12 @@ def test_spec_errors(mutate, needle):
         mod.build_budgets("proj", spec)
 
 
+def test_custom_project_tag_key_filters_budgets():
+    budgets = _by_name(_module().build_budgets("proj", _example_spec(), project_key="sk-project"))
+    tags = {t["key"] for t in budgets["proj-prod-all"]["filter"]["tags"]}
+    assert tags == {"sk-project", "environment", "cost_center"}
+
+
 def test_unknown_target_rejected():
     mod = _module()
     with pytest.raises(mod.SpecError, match="qa"):
