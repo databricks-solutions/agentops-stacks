@@ -79,7 +79,7 @@ def _upload(w, workspace_path, content):
 
 # ── Main ───────────────────────────────────────────────────────────────────
 
-SKILLS = ["agentops-bigbook", "agentops-stacks", "agentops-lifecycle", "add-agent", "vector-search-ops", "lakebase-ops", "uc-functions-ops", "usage-tracking-ops", "unity-gateway-ops"]
+SKILLS = ["agentops-bigbook", "agentops-stacks", "agentops-lifecycle", "add-agent", "vector-search-ops", "lakebase-ops", "uc-functions-ops", "usage-tracking-ops", "unity-gateway-ops", "budget-ops"]
 
 SKILL_FILES = {skill_name: ["SKILL.md"] for skill_name in SKILLS}
 SKILL_FILES["unity-gateway-ops"].extend([
@@ -87,6 +87,7 @@ SKILL_FILES["unity-gateway-ops"].extend([
     "references/model-provider-services.md",
     "references/mcp-services.md",
 ])
+SKILL_FILES["budget-ops"].append("references/apply_budgets.py")
 
 w = WorkspaceClient()
 username = w.current_user.me().user_name

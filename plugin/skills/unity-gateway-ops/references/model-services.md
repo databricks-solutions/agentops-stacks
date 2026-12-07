@@ -129,6 +129,13 @@ dimension.
 Under the v1 invariant, either omit rate limits everywhere or apply this same
 list in every target.
 
+## Service tags
+
+There is no `tags` field on this resource. Unity Gateway budgets match service
+tags, so after deploy apply the project's cost tags with
+`python3 scripts/apply_service_tags.py -t <target>` (it reads `presets.tags`).
+See "Cost attribution and spend limits" in the skill.
+
 ## Optional inference table
 
 ```yaml

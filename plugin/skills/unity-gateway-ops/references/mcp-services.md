@@ -117,3 +117,10 @@ identity is propagated.
 After deployment, list tools and confirm the selectors. Invoke only a read-only
 tool during the initial smoke test; side-effecting tools require separate user
 approval.
+
+## Service tags
+
+There is no `tags` field on this resource. Unity Gateway budgets match service
+tags, so after deploy apply the project's cost tags with
+`python3 scripts/apply_service_tags.py -t <target>` (it reads `presets.tags`).
+See "Cost attribution and spend limits" in the skill.
