@@ -20,6 +20,7 @@ governed tag keys, it also needs ASSIGN on the tag policy.
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 
@@ -42,11 +43,29 @@ def _cli(*args):
     return result.stdout
 
 
+REFERENCE = re.compile(r"\$\{resources\.([a-z_]+)\.([A-Za-z0-9_-]+)\.([a-z_]+)\}")
+
+
+def resolve(value, config):
+    """Resolve ${resources.<type>.<key>.<field>} from the validated config.
+
+    `bundle validate` leaves resource references unresolved (they're filled in
+    at deploy), e.g. a service parent of schemas/${var.catalog}.${resources.schemas.x.name}.
+    """
+    def lookup(match):
+        rtype, key, field = match.groups()
+        found = (((config.get("resources") or {}).get(rtype) or {}).get(key) or {}).get(field)
+        if not isinstance(found, str) or "${" in found:
+            raise ValueError(f"can't resolve {match.group(0)} from the bundle config")
+        return found
+    return REFERENCE.sub(lookup, value)
+
+
 def services(config):
     """Yield (entity_type, full_name) for each Gateway service in the bundle."""
     for rtype, entity_type in ENTITY_TYPES.items():
         for key, res in ((config.get("resources") or {}).get(rtype) or {}).items():
-            parent = (res.get("parent") or "").removeprefix("schemas/")
+            parent = resolve(res.get("parent") or "", config).removeprefix("schemas/")
             service_id = res.get(ID_FIELDS[rtype])
             if not parent or not service_id:
                 raise ValueError(f"resources.{rtype}.{key} needs parent and {ID_FIELDS[rtype]}")
@@ -73,6 +92,16 @@ def current_tags(entity_type, name):
     return {t["tag_key"]: t.get("tag_value", "") for t in data}
 
 
+def _hint(message):
+    lowered = message.lower()
+    if "not an allowed value" in lowered or "tag policy" in lowered:
+        return ("\n  This key is a governed tag. Add the value to the tag policy (needs MANAGE on it), "
+                "or change the value in presets.tags. Budgets can't match this service until it's tagged.")
+    if "permission" in lowered:
+        return "\n  The deployer needs APPLY TAG on the service, and ASSIGN on governed tag policies."
+    return ""
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("-t", "--target", required=True)
@@ -81,7 +110,11 @@ def main():
 
     config = json.loads(_cli("bundle", "validate", "-t", args.target, "-o", "json"))
     desired = desired_tags(config)
-    found = list(services(config))
+    try:
+        found = list(services(config))
+    except ValueError as exc:
+        print(f"apply_service_tags: {exc}", file=sys.stderr)
+        return 1
     if not found:
         print("apply_service_tags: no Unity Gateway services in this bundle; nothing to do.")
         return 0
@@ -93,23 +126,26 @@ def main():
     for entity_type, name in found:
         try:
             create, update = plan(current_tags(entity_type, name), desired)
-            for key, value in create.items():
-                print(f"{name}: add {key}={value}")
-                if not args.dry_run:
-                    _cli("entity-tag-assignments", "create", name, key, entity_type, "--tag-value", value)
-            for key, value in update.items():
-                print(f"{name}: set {key}={value}")
-                if not args.dry_run:
-                    _cli("entity-tag-assignments", "update", entity_type, name, key, "tag_value",
-                         "--tag-value", value)
-            if not create and not update:
-                print(f"{name}: service tags up to date")
         except RuntimeError as exc:
             failed = True
-            hint = ""
-            if "PERMISSION_DENIED" in str(exc) or "permission" in str(exc).lower():
-                hint = " (governed tag? the deployer needs ASSIGN on the tag policy)"
-            print(f"error: {name}: {exc}{hint}", file=sys.stderr)
+            print(f"error: {name}: {exc}", file=sys.stderr)
+            continue
+        if not create and not update:
+            print(f"{name}: service tags up to date")
+        changes = [("add", k, v) for k, v in create.items()] + [("set", k, v) for k, v in update.items()]
+        for verb, key, value in changes:
+            print(f"{name}: {verb} {key}={value}")
+            if args.dry_run:
+                continue
+            try:
+                if verb == "add":
+                    _cli("entity-tag-assignments", "create", name, key, entity_type, "--tag-value", value)
+                else:
+                    _cli("entity-tag-assignments", "update", entity_type, name, key, "tag_value",
+                         "--tag-value", value)
+            except RuntimeError as exc:
+                failed = True
+                print(f"error: {name}: {key}={value}: {exc}{_hint(str(exc))}", file=sys.stderr)
     return 1 if failed else 0
 
 

@@ -9,6 +9,10 @@ dependencies = [
     "mlflow>=3.10.0",
     "databricks-sdk",
     "databricks-langchain>=0.17.0",
+    # langchain-mcp-adapters (pulled in by databricks-langchain) imports
+    # mcp.shared.context.RequestContext, which mcp 2.x removed. Drop this cap once
+    # an adapters release supports mcp 2.
+    "mcp<2",
     "databricks-agents>=1.9.3",
     "langgraph>=1.1.0",
     "python-dotenv>=1.2.1",

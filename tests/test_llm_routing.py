@@ -147,6 +147,22 @@ def test_apply_service_tags_finds_services_and_tags():
     assert mod.desired_tags(config) == {"project": "p", "environment": "staging"}
 
 
+def test_apply_service_tags_resolves_resource_references():
+    """bundle validate leaves ${resources...} unresolved; the deployed name must be resolved."""
+    mod = _load(SCRIPTS / "apply_service_tags.py", "apply_service_tags")
+    config = _bundle(
+        schemas={"project_schema": {"name": "dev_me_proj"}},
+        model_services={"llm": {
+            "parent": "schemas/cat.${resources.schemas.project_schema.name}",
+            "model_service_id": "p-llm",
+        }},
+    )
+    assert list(mod.services(config)) == [("model-services", "cat.dev_me_proj.p-llm")]
+    config["resources"]["schemas"]["project_schema"]["name"] = "${var.schema}"
+    with pytest.raises(ValueError, match="resolve"):
+        list(mod.services(config))
+
+
 def test_apply_service_tags_plan_is_idempotent():
     mod = _load(SCRIPTS / "apply_service_tags.py", "apply_service_tags")
     desired = {"project": "p", "environment": "prod"}
