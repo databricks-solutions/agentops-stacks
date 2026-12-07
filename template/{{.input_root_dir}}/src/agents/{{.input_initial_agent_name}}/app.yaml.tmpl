@@ -5,9 +5,12 @@ env:
     value: "${var.catalog}"
   - name: SCHEMA
     value: "${var.schema}"
-  - name: LLM_ENDPOINT
+{{ if (eq .input_llm_routing "gateway") }}  - name: LLM_MODEL_SERVICE
+    # Unity Gateway model service in ${var.catalog}.${var.schema} (resources/unity_gateway.yml)
+    value: "{{ (regexp "_").ReplaceAllString .input_project_name "-" }}-llm"
+{{ else }}  - name: LLM_ENDPOINT
     value: "databricks-claude-sonnet-4-5"
-{{ if (eq .input_use_lakebase "yes") }}  - name: LAKEBASE_ENDPOINT
+{{ end }}{{ if (eq .input_use_lakebase "yes") }}  - name: LAKEBASE_ENDPOINT
     # Prefilled with the derivable path to the auto-created read-write endpoint.
     # `bundle deploy` creates the memory project with a default `production` branch
     # and a primary read-write endpoint named `primary` — every path segment below

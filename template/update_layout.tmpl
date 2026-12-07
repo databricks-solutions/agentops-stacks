@@ -54,5 +54,10 @@
     {{ skip (printf `%s/%s` $root_dir `scripts`) }}
 {{ end }}
 
+# --- LLM routing ---
+{{ if (eq .input_llm_routing `direct`) }}
+    {{ skip (printf `%s/%s` $root_dir `resources/unity_gateway.yml`) }}
+{{ end }}
+
 # Remove template processing file itself
 {{ skip `update_layout` }}

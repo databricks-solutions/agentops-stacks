@@ -163,6 +163,30 @@ def append_to_databricks_yml(project_root: Path, new_name: str):
     print(f"  Updated: databricks.yml (added experiment + app for {new_name})")
 
 
+def add_gateway_grant(project_root: Path, new_name: str):
+    """Let the new agent's app call the project's Unity Gateway model service.
+
+    No-op for projects scaffolded with input_llm_routing=direct.
+    """
+    gateway_path = project_root / "resources" / "unity_gateway.yml"
+    if not gateway_path.exists():
+        return
+    content = gateway_path.read_text()
+    principal = f"${{resources.apps.{new_name}.service_principal_client_id}}"
+    if principal in content:
+        return
+    # Appending is only safe while the grants list is the last block in the file.
+    if not re.search(r"^      grants:$", content, re.MULTILINE) or not content.rstrip().endswith("- EXECUTE"):
+        print(f"  WARN: no grants block in {gateway_path}; grant EXECUTE to {new_name}'s app by hand")
+        return
+    grant = f"""        - principal: {principal}
+          privileges:
+            - EXECUTE
+"""
+    gateway_path.write_text(content.rstrip("\n") + "\n" + grant)
+    print(f"  Updated: resources/unity_gateway.yml (EXECUTE for {new_name}'s app)")
+
+
 def update_manifest(project_root: Path, new_name: str):
     """Add the new agent to the manifest agents list."""
     manifest_path = project_root / ".agentops-stacks" / "manifest.yml"
@@ -211,6 +235,7 @@ def main():
 
     copy_agent(project_root, source, args.name)
     append_to_databricks_yml(project_root, args.name)
+    add_gateway_grant(project_root, args.name)
     update_manifest(project_root, args.name)
 
     print(f"\nDone. New agent at: src/agents/{args.name}/")

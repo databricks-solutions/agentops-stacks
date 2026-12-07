@@ -37,6 +37,7 @@ include:
 {{ if (eq .input_use_uc_functions "yes") }}  - ./resources/uc_function_registration.yml
 {{ end }}
 {{ if (eq .input_use_lakebase "yes") }}  - ./resources/lakebase.yml
+{{ end }}{{ if (eq .input_llm_routing "gateway") }}  - ./resources/unity_gateway.yml
 {{ end }}
 
 resources:

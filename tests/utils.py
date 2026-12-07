@@ -32,6 +32,7 @@ DEFAULT_PARAMS = {
     "input_enable_cost_tags": "yes",
     "input_usage_policy_id": "",
     "input_extra_cost_tags": "",
+    "input_llm_routing": "direct",
     "input_eval_dataset_source": "synthetic",
 }
 

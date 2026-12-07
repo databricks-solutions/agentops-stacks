@@ -726,6 +726,7 @@ def test_enable_usage_policy_wires_every_target(tmp_path):
     other = "aaaaaaaa-1234-5678-9abc-0123456789ab"
     p, result = _wire(tmp_path, f"dev={POLICY_ID}", f"staging={other}", f"prod={other}")
     assert result.returncode == 0, result.stderr
+    assert "  usage_policy: set" in read_file(p, ".agentops-stacks/manifest.yml")
     databricks_yml = read_file(p, "databricks.yml")
     assert f"      usage_policy_id: {POLICY_ID}" in databricks_yml
     assert databricks_yml.count(f"      usage_policy_id: {other}") == 2

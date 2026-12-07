@@ -38,6 +38,10 @@ jobs:
           python3 scripts/check_tags.py < bundle-prod.json
       - name: Deploy bundle to prod
         run: databricks bundle deploy -t prod
+      - name: Apply service tags to Unity Gateway services
+        # model_services have no bundle tags field; budgets match service tags.
+        if: hashFiles('scripts/apply_service_tags.py') != ''
+        run: python3 scripts/apply_service_tags.py -t prod
 
   # See detect_patterns rationale in the PR-check workflow.
   detect_patterns:
