@@ -15,8 +15,6 @@ resources:
 {{ if (eq .input_enable_cost_tags "yes") }}      # Usage tracking: serverless pipelines take billing tags from the usage policy.
       # A job-triggered pipeline doesn't inherit the job's policy, and in development
       # mode policy tag changes take up to 24 hours to apply (see docs/usage-tracking.md).
+      # The pipeline's tags map comes from presets.tags in databricks.yml.
       {{ template `usage_policy_line` . }}
-      tags:
-        project: {{ .input_project_name }}
-        environment: ${bundle.target}
 {{ end }}

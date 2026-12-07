@@ -39,6 +39,13 @@ jobs:
       - uses: databricks/setup-cli@{{template `cli_version` .}} # {{template `cli_version_tag` .}}
       - name: Validate bundle for staging
         run: databricks bundle validate -t staging
+      - name: Check cost tags for staging
+        # Fails if a resource would deploy without the presets.tags keys, or a
+        # serverless resource has no usage policy (budgets can't see untagged spend).
+        if: hashFiles('scripts/check_tags.py') != ''
+        run: |
+          databricks bundle validate -t staging -o json > bundle-staging.json
+          python3 scripts/check_tags.py < bundle-staging.json
 
   # Detect which production patterns are present in the project. hashFiles()
   # isn't usable in job-level `if:` (it only works on a runner after checkout),

@@ -22,6 +22,8 @@ deploy_staging:
   environment: staging
   script:
     - databricks bundle validate -t staging
+    # Cost-tag check: no-op unless scripts/check_tags.py exists (see docs/usage-tracking.md).
+    - if [ -f scripts/check_tags.py ]; then databricks bundle validate -t staging -o json > bundle-staging.json && python3 scripts/check_tags.py < bundle-staging.json; fi
     - databricks bundle deploy -t staging
 
 eval_gate:

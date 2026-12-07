@@ -29,6 +29,11 @@ YES_NO = {"yes", "no"}
 USAGE_POLICY_ID_PATTERN = re.compile(
     r"^$|^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
+# Keep in sync with input_extra_cost_tags in databricks_template_schema.json.
+EXTRA_COST_TAGS_PATTERN = re.compile(
+    r"^$|^[A-Za-z0-9_.:@+-]+=[A-Za-z0-9_.:@+/-]*(,[A-Za-z0-9_.:@+-]+=[A-Za-z0-9_.:@+/-]*)*$"
+)
+RESERVED_COST_TAG_KEYS = {"project", "environment", "agent"}
 
 
 def validate(config: dict) -> tuple[list[str], list[str]]:
@@ -135,6 +140,28 @@ def validate(config: dict) -> tuple[list[str], list[str]]:
             "Vector Search, Lakebase) stays untagged until one is set. "
             "See docs/usage-tracking.md in the generated project."
         )
+
+    extra_tags = config.get("input_extra_cost_tags") or ""
+    if not isinstance(extra_tags, str) or not EXTRA_COST_TAGS_PATTERN.fullmatch(extra_tags):
+        errors.append(
+            f"Invalid extra_cost_tags {extra_tags!r}. Use comma-separated key=value "
+            "pairs with no spaces (e.g. cost_center=1234,owner=ml-platform), or blank."
+        )
+    elif extra_tags:
+        keys = [pair.split("=", 1)[0] for pair in extra_tags.split(",")]
+        reserved = sorted(RESERVED_COST_TAG_KEYS.intersection(keys))
+        if reserved:
+            errors.append(
+                f"extra_cost_tags can't set reserved key(s) {', '.join(reserved)}; "
+                "they are set automatically."
+            )
+        if len(set(keys)) != len(keys):
+            errors.append("extra_cost_tags has a duplicate key.")
+        if cost_tags == "no":
+            warnings.append(
+                "input_extra_cost_tags is set but cost tags are disabled. "
+                "The extra tags will be ignored."
+            )
 
     # --- Eval dataset source ---
     eval_source = config.get("input_eval_dataset_source", "synthetic")

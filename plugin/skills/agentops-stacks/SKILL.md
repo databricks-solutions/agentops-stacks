@@ -100,7 +100,8 @@ Confirm or ask only for inputs not inferred:
 9. **enable_cost_tags**: `yes`/`no` (default `yes`). Tags every taggable resource with `project`, `environment` (bundle target), and `agent` (experiments) so usage can be attributed in `system.billing.usage`. With `no`, nothing is tagged.
    - If yes → **usage_policy_id**: "Do you have an existing serverless usage policy ID to attribute serverless usage (Apps, Vector Search, Lakebase)? Leave blank if not." It must be a UUID or blank.
    - **Never create a usage policy yourself.** Creating one needs a workspace admin (or the "Serverless usage policy: Manager" permission). If the user has no ID, leave it blank. The scaffold renders the `budget_policy_id` lines commented out, plus `scripts/create_usage_policy.sh` (create + wire), `scripts/enable_usage_policy.py` (wire existing IDs), and `docs/usage-tracking.md` with creation steps. Point them there in Phase 7, or to the `usage-tracking-ops` skill.
-   - Call these "usage policies", not "budget policies". The purpose is tracking, not spend limits. The bundle field is still named `budget_policy_id`.
+   - If yes → **extra_cost_tags**: "Does your org require other tag keys for cost reporting or budgets (e.g. `cost_center`, `owner`)? Give them as `key=value,key=value`, or leave blank." No spaces. `project`, `environment`, and `agent` are reserved. The scaffold applies them everywhere `project`/`environment` go: `presets.tags`, Lakebase `custom_tags`, the usage policy, and Unity Gateway service tags.
+   - Call these "usage policies", not "budget policies". A usage policy attributes spend. It doesn't limit it; spend limits are budgets (see the `budget-ops` skill). The bundle field is still named `budget_policy_id`.
 
 ### Phase 5: Evaluation
 
@@ -128,11 +129,12 @@ Write all collected inputs to `/tmp/agentops-stacks-inputs.json` using these exa
   "input_uc_functions_exist": "yes|no",
   "input_enable_cost_tags": "yes|no",
   "input_usage_policy_id": "<uuid or empty string>",
+  "input_extra_cost_tags": "<key=value,key=value or empty string>",
   "input_eval_dataset_source": "synthetic|manual|production_traces|existing"
 }
 ```
 
-Omit conditional keys whose parent is `no` (e.g. omit `input_has_chunked_table` if `input_use_vector_search` is `no`, and `input_usage_policy_id` if `input_enable_cost_tags` is `no`). The schema defaults handle those. Validate:
+Omit conditional keys whose parent is `no` (e.g. omit `input_has_chunked_table` if `input_use_vector_search` is `no`, and `input_usage_policy_id`/`input_extra_cost_tags` if `input_enable_cost_tags` is `no`). The schema defaults handle those. Validate:
 
 ```bash
 python scripts/validate_inputs.py --config /tmp/agentops-stacks-inputs.json

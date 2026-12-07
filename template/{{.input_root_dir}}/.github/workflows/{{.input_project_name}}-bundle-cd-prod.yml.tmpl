@@ -29,6 +29,13 @@ jobs:
       - uses: databricks/setup-cli@{{template `cli_version` .}} # {{template `cli_version_tag` .}}
       - name: Validate bundle for prod
         run: databricks bundle validate -t prod
+      - name: Check cost tags for prod
+        # Fails if a resource would deploy without the presets.tags keys, or a
+        # serverless resource has no usage policy (budgets can't see untagged spend).
+        if: hashFiles('scripts/check_tags.py') != ''
+        run: |
+          databricks bundle validate -t prod -o json > bundle-prod.json
+          python3 scripts/check_tags.py < bundle-prod.json
       - name: Deploy bundle to prod
         run: databricks bundle deploy -t prod
 

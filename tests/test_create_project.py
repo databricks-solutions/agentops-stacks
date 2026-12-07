@@ -22,6 +22,7 @@ from utils import (
     has_template_file,
     assert_no_disallowed_strings_in_files,
     assert_no_go_templates,
+    read_workflow,
     RESOURCE_TEMPLATE_ROOT_DIRECTORY,
     DEFAULT_PROJECT_NAME,
     DEFAULT_PROJECT_DIRECTORY,
@@ -272,12 +273,12 @@ def test_uc_registration_job_defaults_to_serverless(tmp_path, cost_tags):
 
 
 def test_uc_registration_job_classic_example_tags_cluster(tmp_path):
-    """Classic compute bills under cluster custom_tags, so the job_clusters example carries them."""
+    """Classic compute bills under cluster tags; the job's presets tags are forwarded to job clusters."""
     p = gen(tmp_path, input_use_uc_functions="yes")
     job = read_file(p, "resources/uc_function_registration.yml")
-    assert "#       custom_tags:" in job
-    assert f"#         project: {DEFAULT_PROJECT_NAME}" in job
-    assert "#         environment: ${bundle.target}" in job
+    assert "#   - job_cluster_key: main" in job
+    assert "forwarded to job clusters" in job
+    assert "#       custom_tags:" not in job
 
 
 def test_vector_search_disabled_omits_resources(tmp_path):
@@ -540,15 +541,25 @@ def test_tags_disabled_renders_no_tagging(tmp_path):
     assert not file_exists(p, "scripts/create_usage_policy.sh")
 
 
+def _presets_tags(project):
+    import yaml
+
+    return yaml.safe_load(read_file(project, "databricks.yml"))["presets"]["tags"]
+
+
 def test_tags_enabled_tags_every_taggable_resource(tmp_path):
     p = gen(tmp_path, **ALL_COMPONENTS)
-    lakebase = read_file(p, "resources/lakebase.yml")
-    assert "custom_tags:" not in lakebase  # tags come from the usage policy
-    assert "budget_policy_id" in lakebase
+    # One tag map for the bundle: presets.tags reaches jobs, pipelines, experiments.
+    assert _presets_tags(p) == {"project": DEFAULT_PROJECT_NAME, "environment": "${bundle.target}"}
     for f in ["resources/uc_function_registration.yml", "resources/data_pipeline.yml"]:
-        content = read_file(p, f)
-        assert f"project: {DEFAULT_PROJECT_NAME}" in content, f
-        assert "environment: ${bundle.target}" in content, f
+        assert "tags:" not in read_file(p, f).replace("custom_tags", ""), f"{f} should rely on presets.tags"
+    # presets.tags doesn't reach Lakebase, so it sets the same tags explicitly.
+    import yaml
+
+    lakebase = yaml.safe_load(read_file(p, "resources/lakebase.yml"))
+    tags = lakebase["resources"]["postgres_projects"]["memory"]["custom_tags"]
+    assert {t["key"]: t["value"] for t in tags} == _presets_tags(p)
+    assert "budget_policy_id" in read_file(p, "resources/lakebase.yml")
     experiment = read_file(p, "resources/experiment.yml")
     assert "key: agent" in experiment
     assert "value: default" in experiment
@@ -580,6 +591,124 @@ def test_usage_tracking_doc_and_script_reference_project(tmp_path):
     assert f'PROJECT="{DEFAULT_PROJECT_NAME}"' in script
     assert "databricks account budget-policy create" in script
     assert "enable_usage_policy.py" in script
+
+
+EXTRA_TAGS = "cost_center=1234,owner=ml-platform"
+
+
+def test_extra_cost_tags_reach_every_channel(tmp_path):
+    import yaml
+
+    p = gen(tmp_path, input_extra_cost_tags=EXTRA_TAGS, **ALL_COMPONENTS)
+    expected = {
+        "project": DEFAULT_PROJECT_NAME,
+        "environment": "${bundle.target}",
+        "cost_center": "1234",
+        "owner": "ml-platform",
+    }
+    assert _presets_tags(p) == expected
+    lakebase = yaml.safe_load(read_file(p, "resources/lakebase.yml"))
+    tags = lakebase["resources"]["postgres_projects"]["memory"]["custom_tags"]
+    assert {t["key"]: t["value"] for t in tags} == expected
+    script = read_file(p, "scripts/create_usage_policy.sh")
+    assert '{"key": "cost_center", "value": "1234"}' in script
+    assert '{"key": "owner", "value": "ml-platform"}' in script
+
+
+@pytest.mark.parametrize(
+    "extra",
+    ["project=x", "agent=x", "cost center=1", "no_value", "a=1,,b=2"],
+    ids=["reserved_project", "reserved_agent", "space", "no_equals", "empty_pair"],
+)
+def test_invalid_extra_cost_tags_rejected(tmp_path, extra):
+    with pytest.raises(RuntimeError):
+        gen(tmp_path, input_extra_cost_tags=extra)
+
+
+def test_check_tags_script_rendered_and_wired_in_ci(tmp_path):
+    p = gen(tmp_path)
+    assert file_exists(p, "scripts/check_tags.py")
+    workflows = read_workflow(p)
+    for name, content in workflows.items():
+        if "bundle-c" in name:
+            assert "scripts/check_tags.py" in content, name
+
+
+@pytest.mark.parametrize("platform,ci_glob", [
+    ("gitlab", ".gitlab/pipelines/*.yml"),
+    ("azure_devops", ".azure/devops-pipelines/*.yml"),
+])
+def test_check_tags_wired_in_other_ci_platforms(tmp_path, platform, ci_glob):
+    p = gen(tmp_path, input_cicd_platform=platform)
+    content = "\n".join(f.read_text() for f in p.glob(ci_glob))
+    for target in ("staging", "prod"):
+        assert f"python3 scripts/check_tags.py < bundle-{target}.json" in content, target
+
+
+def _check_tags_module():
+    import importlib.util
+
+    path = Path(RESOURCE_TEMPLATE_ROOT_DIRECTORY) / "template/{{.input_root_dir}}/scripts/check_tags.py"
+    spec = importlib.util.spec_from_file_location("check_tags", path)
+    mod = importlib.util.module_from_spec(spec)
+    # Don't write __pycache__ into the template tree (it would be rendered into projects).
+    previous, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        sys.dont_write_bytecode = previous
+    return mod
+
+
+def _bundle(resources, mode="production", tags=None):
+    return {
+        "bundle": {"mode": mode},
+        "presets": {"tags": tags or {"project": "p", "environment": "staging"}},
+        "resources": resources,
+    }
+
+
+def test_check_tags_passes_tagged_bundle():
+    errors, warnings, _ = _check_tags_module().check(_bundle({
+        "jobs": {"j": {"tags": {"project": "p", "environment": "staging"},
+                       "budget_policy_id": "id", "tasks": [{"notebook_task": {}}]}},
+        "apps": {"a": {"budget_policy_id": "id"}},
+        "postgres_projects": {"m": {"custom_tags": [
+            {"key": "project", "value": "p"}, {"key": "environment", "value": "staging"}]}},
+    }))
+    assert errors == [] and warnings == []
+
+
+def test_check_tags_flags_missing_tags_and_policy():
+    errors, _, notes = _check_tags_module().check(_bundle({
+        "model_serving_endpoints": {"e": {"tags": [{"key": "project", "value": "p"}]}},
+        "apps": {"a": {}},
+        "pipelines": {"pl": {"serverless": True, "tags": {"project": "p", "environment": "s"}}},
+        "model_services": {"ms": {}},
+    }))
+    assert any("model_serving_endpoints.e" in e and "environment" in e for e in errors)
+    assert any("apps.a" in e for e in errors)
+    assert any("pipelines.pl" in e for e in errors)
+    assert any("model_services.ms" in n for n in notes)
+
+
+def test_check_tags_missing_policy_only_warns_in_dev():
+    errors, warnings, _ = _check_tags_module().check(_bundle({"apps": {"a": {}}}, mode="development"))
+    assert errors == []
+    assert any("apps.a" in w for w in warnings)
+
+
+def test_check_tags_classic_job_needs_no_policy():
+    errors, _, _ = _check_tags_module().check(_bundle({
+        "jobs": {"j": {"tags": {"project": "p", "environment": "s"},
+                       "job_clusters": [{"job_cluster_key": "main"}], "tasks": []}},
+    }))
+    assert errors == []
+
+
+def test_check_tags_requires_presets():
+    errors, _, _ = _check_tags_module().check({"resources": {}})
+    assert errors and "presets.tags" in errors[0]
 
 
 def _wire(tmp_path, *args):
@@ -695,6 +824,21 @@ def test_validator_defaults_cost_tags_to_yes():
 def test_validator_rejects_malformed_policy_id(policy_id):
     errors, _ = _validate(input_usage_policy_id=policy_id)
     assert any("usage_policy_id" in e for e in errors)
+
+
+@pytest.mark.parametrize(
+    "extra,needle",
+    [("project=x", "reserved"), ("a=1,a=2", "duplicate"), ("bad tag=1", "extra_cost_tags")],
+    ids=["reserved", "duplicate", "pattern"],
+)
+def test_validator_rejects_bad_extra_cost_tags(extra, needle):
+    errors, _ = _validate(input_extra_cost_tags=extra)
+    assert any(needle in e for e in errors), errors
+
+
+def test_validator_accepts_extra_cost_tags():
+    errors, _ = _validate(input_extra_cost_tags=EXTRA_TAGS)
+    assert not any("extra_cost_tags" in e for e in errors)
 
 
 def test_validator_accepts_null_policy_id():

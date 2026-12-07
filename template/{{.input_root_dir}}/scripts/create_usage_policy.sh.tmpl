@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Create one serverless usage policy per deployment target for {{ .input_project_name }}.
 #
-# Each policy carries the project's tags (project, environment), which Databricks
+# Each policy carries the project's cost tags (project, environment, plus any
+# input_extra_cost_tags, matching presets.tags in databricks.yml), which Databricks
 # applies to serverless usage (Apps, Vector Search, serverless jobs/pipelines,
 # Lakebase) of any resource that references the policy. See docs/usage-tracking.md.
 #
@@ -61,7 +62,7 @@ for target in "${TARGETS[@]}"; do
     "policy_name": "${name}",
     "custom_tags": [
       {"key": "project", "value": "${PROJECT}"},
-      {"key": "environment", "value": "${target}"}
+      {"key": "environment", "value": "${target}"}{{ template `extra_cost_tags_json` . }}
     ]
   }
 }
