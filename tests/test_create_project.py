@@ -699,9 +699,9 @@ def _check_tags_module():
     return mod
 
 
-def _bundle(resources, mode="production", tags=None):
+def _bundle(resources, mode="production", tags=None, target="prod"):
     return {
-        "bundle": {"mode": mode},
+        "bundle": {"mode": mode, "target": target},
         "presets": {"tags": tags or {"project": "p", "environment": "staging"}},
         "resources": resources,
     }
@@ -731,10 +731,18 @@ def test_check_tags_flags_missing_tags_and_policy():
     assert any("model_services.ms" in n for n in notes)
 
 
-def test_check_tags_missing_policy_only_warns_in_dev():
-    errors, warnings, _ = _check_tags_module().check(_bundle({"apps": {"a": {}}}, mode="development"))
+@pytest.mark.parametrize("target,mode", [("dev", "development"), ("staging", "production")])
+def test_check_tags_missing_policy_only_warns_outside_prod(target, mode):
+    """A fresh scaffold (no usage policy yet) keeps PR CI and staging green; prod is gated."""
+    errors, warnings, _ = _check_tags_module().check(_bundle({"apps": {"a": {}}}, mode=mode, target=target))
     assert errors == []
     assert any("apps.a" in w for w in warnings)
+
+
+def test_check_tags_policy_targets_are_configurable():
+    errors, _, _ = _check_tags_module().check(
+        _bundle({"apps": {"a": {}}}, target="staging"), policy_required_targets=("staging", "prod"))
+    assert any("apps.a" in e for e in errors)
 
 
 def test_check_tags_classic_job_needs_no_policy():

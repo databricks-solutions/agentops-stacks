@@ -23,7 +23,8 @@ References: [Use tags to attribute and track usage](https://docs.databricks.com/
 The cost tags are defined once, in `presets.tags` in `databricks.yml`. Change or
 add keys there, then mirror them in `resources/lakebase.yml` (if present) and the
 usage policies. CI runs `scripts/check_tags.py`, which fails when a resource is
-missing a key or a serverless resource has no usage policy (a warning in `dev`).
+missing a key. A serverless resource without a usage policy is a warning in `dev`
+and `staging` and an error for `prod`, so wire the policy before promoting to prod.
 
 `presets.tags` reaches jobs (and their job clusters), pipelines, clusters,
 instance pools, SQL warehouses, experiments, and models. It doesn't reach Apps,

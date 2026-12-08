@@ -68,7 +68,7 @@ Policy facts to keep in mind:
 | `resources/experiment.yml` | `presets.tags` plus an `agent` tag (not billed, but links traces) |
 | `resources/unity_gateway.yml` (`input_llm_routing=gateway`) | Model service; tagged after deploy by `scripts/apply_service_tags.py` |
 | `resources/spend_monitor.yml` (`input_enable_spend_alerts=yes`) | Daily alert-only job comparing month-to-date spend with `monthly_budget_usd` |
-| `scripts/check_tags.py` | Run in CI on `bundle validate -o json`: fails on missing tag keys or serverless resources without a policy (warning in dev) |
+| `scripts/check_tags.py` | Run in CI on `bundle validate -o json`: fails on missing tag keys everywhere; a serverless resource without a policy is an error for `prod` and a warning elsewhere (`--policy-required-targets` changes that) |
 | `scripts/apply_service_tags.py` | Run in CI after deploy: applies `presets.tags` as Unity Gateway service tags |
 | `scripts/create_usage_policy.sh` | Creates one policy per target and wires it in (needs an account-level CLI profile) |
 | `scripts/enable_usage_policy.py` | Writes policy IDs into `databricks.yml` and uncomments the `budget_policy_id` lines. Refuses if a target lacks an ID |
@@ -230,7 +230,7 @@ experiment `agent` tag. Estimates use list price. Your negotiated rate may diffe
 | No rows yet | Billing lag | `system.billing.usage` lags by a few hours |
 | Tag rejected at deploy | Invalid characters (space, `/`) or more than 20 tags | Fix the key/value. Project and agent names are already safe |
 | Job usage has no tags | Serverless: `budget_policy_id` still commented. Classic: the cluster lacks `custom_tags` (job tags don't reach an `existing_cluster_id` cluster) | Attach the policy, or add `custom_tags` to the job cluster or existing cluster |
-| CI fails in `check_tags.py` | A resource lacks a `presets.tags` key, or a serverless resource has no live `budget_policy_id` in staging/prod | Add the tags (operation 3) or wire the usage policy (operation 1) |
+| CI fails in `check_tags.py` | A resource lacks a `presets.tags` key, or (prod only) a serverless resource has no live `budget_policy_id` | Add the tags (operation 3) or wire the usage policy (operation 1) |
 | Gateway LLM spend missing from a budget | Service has no service tags, or the agent calls a serving endpoint directly | Run `scripts/apply_service_tags.py -t <target>`; route the agent through the model service (`unity-gateway-ops`) |
 | VS usage all under one `environment` | Targets share a workspace, so they share the one VS endpoint | Expected. Give each target its own endpoint name if you need the split |
 | `environment` wrong for serverless usage | One shared policy across targets | Create one policy per target and override `usage_policy_id` per target |
