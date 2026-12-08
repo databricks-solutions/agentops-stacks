@@ -99,6 +99,9 @@ def check(config):
                     f"{ref} runs on serverless but has no budget_policy_id, so its usage is "
                     "untagged. Wire a usage policy (scripts/enable_usage_policy.py)."
                 )
+            if rtype == "jobs" and name == "spend_monitor" and not dev_mode:
+                if not (_get(res, ["email_notifications", "on_failure"]) or []):
+                    warnings.append(f"{ref} has no spend_alert_emails, so an over-budget run notifies no one")
             if rtype in SERVICE_TAGGED:
                 notes.append(f"{ref}: tagged after deploy by scripts/apply_service_tags.py")
     return errors, warnings, notes

@@ -117,7 +117,8 @@ targets:
 Rules the script enforces: up to 4 unique shared thresholds per period; one
 per-user period; numeric principal and workspace IDs; at least one recipient
 or block action per alert. Filters are immutable after create, so a changed
-budget is only replaced with `--replace` (delete and recreate).
+budget is only replaced with `--replace`, which creates the new budget and then
+deletes the old one (a failed create leaves the old budget in place).
 
 ## Admin handoff note
 

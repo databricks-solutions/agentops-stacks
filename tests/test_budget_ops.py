@@ -100,6 +100,42 @@ def test_custom_project_tag_key_filters_budgets():
     assert tags == {"sk-project", "environment", "cost_center"}
 
 
+@pytest.mark.parametrize("value,expected", [(1500000, "1500000"), (1_000_000_000, "1000000000"),
+                                            (12.50, "12.5"), ("1234.567", "1234.567"), (20, "20")])
+def test_thresholds_are_plain_exact_decimals(value, expected):
+    assert _module()._threshold(value, "t") == expected
+
+
+def test_replace_creates_before_deleting(tmp_path, monkeypatch):
+    """A failed create during --replace must leave the existing budget in place."""
+    mod = _module()
+    (tmp_path / "governance").mkdir()
+    (tmp_path / ".agentops-stacks").mkdir()
+    spec = _example_spec()
+    (tmp_path / "governance" / "budgets.yml").write_text(yaml.safe_dump(spec))
+    (tmp_path / ".agentops-stacks" / "manifest.yml").write_text("project_name: proj\ncost:\n  budgets: none\n")
+    monkeypatch.setattr(mod, "SPEC_FILE", tmp_path / "governance" / "budgets.yml")
+    monkeypatch.setattr(mod, "MANIFEST_FILE", tmp_path / ".agentops-stacks" / "manifest.yml")
+    stale = copy.deepcopy(_by_name(mod.build_budgets("proj", spec))["proj-prod-all"])
+    stale["alert_configurations"][0]["quantity_threshold"] = "1"
+    stale["budget_configuration_id"] = "old-1"
+    calls = []
+
+    def fake_cli(profile, *args):
+        calls.append(args[0])
+        if args[0] == "list":
+            return [stale]
+        if args[0] == "create":
+            raise RuntimeError("bad request")
+        return {}
+
+    monkeypatch.setattr(mod, "_cli", fake_cli)
+    monkeypatch.setattr(sys, "argv", ["apply_budgets.py", "-p", "acct", "--target", "prod", "--replace"])
+    assert mod.main() == 1
+    assert "delete" not in calls
+    assert "budgets: none" in (tmp_path / ".agentops-stacks" / "manifest.yml").read_text()
+
+
 def test_unknown_target_rejected():
     mod = _module()
     with pytest.raises(mod.SpecError, match="qa"):

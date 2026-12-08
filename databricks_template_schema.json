@@ -133,8 +133,8 @@
       "type": "string",
       "description": "\nExtra cost-attribution tags applied with project and environment to every taggable resource, the usage policy, and Unity Gateway services, as key=value pairs separated by commas (e.g. cost_center=1234,owner=ml-platform). Use your org's required tag keys so account budgets can filter on them. Leave blank for none.\ninput_extra_cost_tags",
       "default": "",
-      "pattern": "^$|^[A-Za-z0-9_.:@+-]+=[A-Za-z0-9_.:@+-]*(,[A-Za-z0-9_.:@+-]+=[A-Za-z0-9_.:@+-]*)*$",
-      "pattern_match_failure_message": "Extra cost tags must be key=value pairs separated by commas, with no spaces (e.g. cost_center=1234,owner=ml-platform), or blank.",
+      "pattern": "^$|^[A-Za-z0-9_.:@+-]+=[A-Za-z0-9_.:@+-]+(,[A-Za-z0-9_.:@+-]+=[A-Za-z0-9_.:@+-]+)*$",
+      "pattern_match_failure_message": "Extra cost tags must be key=value pairs (non-empty values) separated by commas, with no spaces (e.g. cost_center=1234,owner=ml-platform), or blank.",
       "skip_prompt_if": {
         "properties": {
           "input_enable_cost_tags": { "const": "no" }

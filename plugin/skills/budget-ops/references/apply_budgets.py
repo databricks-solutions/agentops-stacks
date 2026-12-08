@@ -22,10 +22,11 @@ Usage (project root; needs an ACCOUNT-level CLI profile):
 
 Idempotent: a budget whose display name already exists is left alone when it
 matches the spec. If it differs, the script stops and reports the difference;
-budget filters are immutable, so --replace deletes and recreates it.
+budget filters are immutable, so --replace creates the new budget and then deletes the old one.
 """
 
 import argparse
+import decimal
 import json
 import pathlib
 import re
@@ -50,7 +51,13 @@ def _threshold(value, where):
         raise SpecError(f"{where}: threshold {value!r} is not a number")
     if not 0 < amount <= 1_000_000_000:
         raise SpecError(f"{where}: threshold {value!r} must be between 0 and 1,000,000,000")
-    return f"{amount:g}"
+    return _plain(value)
+
+
+def _plain(value):
+    """Exact decimal string without exponent notation: 1500000 -> '1500000', 12.50 -> '12.5'."""
+    text = format(decimal.Decimal(str(value)).normalize(), "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
 
 
 def _shared_alerts(cfg, recipients, where, block_last=False):
@@ -178,7 +185,7 @@ def _normalize(budget):
     """Comparable view of a budget: drop server-assigned fields, canonicalize amounts."""
     def strip(obj):
         if isinstance(obj, dict):
-            return {k: (f"{float(v):g}" if k in _THRESHOLDS else strip(v))
+            return {k: (_plain(v) if k in _THRESHOLDS else strip(v))
                     for k, v in sorted(obj.items()) if k not in _SERVER_FIELDS}
         if isinstance(obj, list):
             return sorted((strip(v) for v in obj), key=lambda v: json.dumps(v, sort_keys=True))
@@ -264,12 +271,24 @@ def main():
             print(f"{name}: differs from governance/budgets.yml. Filters are immutable; "
                   "rerun with --replace to delete and recreate it.", file=sys.stderr)
             continue
-        if current:
-            _cli(args.profile, "delete", current["budget_configuration_id"])
-            print(f"{name}: deleted for replacement")
-        created = _cli(args.profile, "create", "--json", json.dumps(body))
+        # Create first, then delete the old budget, so a failed create never
+        # leaves the project without a budget (or without its block action).
+        try:
+            created = _cli(args.profile, "create", "--json", json.dumps(body))
+        except RuntimeError as exc:
+            conflicts += 1
+            print(f"{name}: create failed, existing budget left in place: {exc}", file=sys.stderr)
+            continue
         budget_id = (created.get("budget") or {}).get("budget_configuration_id", "?")
         print(f"{name}: created ({budget_id})")
+        if current:
+            try:
+                _cli(args.profile, "delete", current["budget_configuration_id"])
+                print(f"{name}: deleted the previous version ({current['budget_configuration_id']})")
+            except RuntimeError as exc:
+                conflicts += 1
+                print(f"{name}: new budget created, but deleting the old one failed; delete "
+                      f"{current['budget_configuration_id']} by hand: {exc}", file=sys.stderr)
 
     if conflicts:
         return 1

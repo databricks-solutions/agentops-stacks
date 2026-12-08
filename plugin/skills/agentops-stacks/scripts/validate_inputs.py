@@ -31,7 +31,7 @@ USAGE_POLICY_ID_PATTERN = re.compile(
 )
 # Keep in sync with input_extra_cost_tags in databricks_template_schema.json.
 EXTRA_COST_TAGS_PATTERN = re.compile(
-    r"^$|^[A-Za-z0-9_.:@+-]+=[A-Za-z0-9_.:@+-]*(,[A-Za-z0-9_.:@+-]+=[A-Za-z0-9_.:@+-]*)*$"
+    r"^$|^[A-Za-z0-9_.:@+-]+=[A-Za-z0-9_.:@+-]+(,[A-Za-z0-9_.:@+-]+=[A-Za-z0-9_.:@+-]+)*$"
 )
 TAG_KEY_PATTERN = re.compile(r"^[A-Za-z0-9_.:@+-]+$")
 

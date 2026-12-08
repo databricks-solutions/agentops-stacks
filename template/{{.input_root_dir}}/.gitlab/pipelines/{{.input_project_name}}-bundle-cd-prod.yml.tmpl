@@ -23,10 +23,10 @@ deploy_prod:
   script:
     - databricks bundle validate -t prod
     # Cost-tag check: no-op unless scripts/check_tags.py exists (see docs/usage-tracking.md).
-    - if [ -f scripts/check_tags.py ]; then databricks bundle validate -t prod -o json > bundle-prod.json && python3 scripts/check_tags.py < bundle-prod.json; fi
+    - if [ -f scripts/check_tags.py ]; then databricks bundle validate -t prod -o json > bundle-prod.json || exit 1; python3 scripts/check_tags.py < bundle-prod.json || exit 1; fi
     - databricks bundle deploy -t prod
     # Service tags for Unity Gateway services (budgets match them); no-op without the script.
-    - if [ -f scripts/apply_service_tags.py ]; then python3 scripts/apply_service_tags.py -t prod; fi
+    - if [ -f scripts/apply_service_tags.py ]; then python3 scripts/apply_service_tags.py -t prod --bundle-json bundle-prod.json || exit 1; fi
 
 eval_gate:
   stage: deploy

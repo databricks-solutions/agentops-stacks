@@ -627,8 +627,8 @@ def test_extra_cost_tags_reach_every_channel(tmp_path):
 
 @pytest.mark.parametrize(
     "extra",
-    ["project=x", "agent=x", "cost center=1", "no_value", "a=1,,b=2"],
-    ids=["reserved_project", "reserved_agent", "space", "no_equals", "empty_pair"],
+    ["project=x", "agent=x", "cost center=1", "no_value", "a=1,,b=2", "owner="],
+    ids=["reserved_project", "reserved_agent", "space", "no_equals", "empty_pair", "empty_value"],
 )
 def test_invalid_extra_cost_tags_rejected(tmp_path, extra):
     with pytest.raises(RuntimeError):
@@ -743,6 +743,32 @@ def test_check_tags_classic_job_needs_no_policy():
                        "job_clusters": [{"job_cluster_key": "main"}], "tasks": []}},
     }))
     assert errors == []
+
+
+def test_check_tags_warns_when_spend_alerts_notify_no_one():
+    job = {"spend_monitor": {"tags": {"project": "p", "environment": "s"}, "budget_policy_id": "id",
+                             "email_notifications": {"on_failure": []}, "tasks": [{"notebook_task": {}}]}}
+    errors, warnings, _ = _check_tags_module().check(_bundle({"jobs": job}))
+    assert errors == [] and any("spend_alert_emails" in w for w in warnings)
+    job["spend_monitor"]["email_notifications"]["on_failure"] = ["oncall@example.com"]
+    _, warnings, _ = _check_tags_module().check(_bundle({"jobs": job}))
+    assert warnings == []
+
+
+def test_spend_monitor_rejects_zero_budget(tmp_path):
+    notebook = read_file(gen(tmp_path, input_enable_spend_alerts="yes"), "src/cost/spend_monitor.py")
+    assert "if budget_usd <= 0:" in notebook
+
+
+def test_ci_gates_fail_closed_and_reuse_bundle_json(tmp_path):
+    for platform, pattern in [("gitlab", ".gitlab/pipelines/*.yml"), ("azure_devops", ".azure/devops-pipelines/*.yml"),
+                              ("github_actions", ".github/workflows/*.yml")]:
+        (tmp_path / platform).mkdir()
+        content = "\n".join(f.read_text() for f in gen(tmp_path / platform, input_cicd_platform=platform).glob(pattern))
+        for target in ("staging", "prod"):
+            assert f"apply_service_tags.py -t {target} --bundle-json bundle-{target}.json" in content, platform
+        if platform != "github_actions":
+            assert "&& python3 scripts/check_tags.py" not in content, platform  # `&&` in `if` swallows failures
 
 
 def test_check_tags_requires_presets():
@@ -951,6 +977,8 @@ def test_validator_checks_project_tag_key():
     assert any("project_tag_key" in e for e in errors)
     errors, _ = _validate(input_project_tag_key="sk-project", input_extra_cost_tags="sk-project=x")
     assert any("reserved" in e for e in errors)
+    errors, _ = _validate(input_extra_cost_tags="owner=")
+    assert any("extra_cost_tags" in e for e in errors)
     errors, _ = _validate(input_project_tag_key="sk-project", input_extra_cost_tags="project=x")
     assert not any("extra_cost_tags" in e for e in errors)
 

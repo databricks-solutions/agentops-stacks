@@ -163,6 +163,19 @@ def test_apply_service_tags_resolves_resource_references():
         list(mod.services(config))
 
 
+def test_apply_service_tags_reuses_bundle_json(tmp_path, monkeypatch, capsys):
+    mod = _load(SCRIPTS / "apply_service_tags.py", "apply_service_tags")
+    config = _bundle(model_services={"llm": {"parent": "schemas/cat.sch", "model_service_id": "p-llm"}})
+    path = tmp_path / "bundle-staging.json"
+    path.write_text(json.dumps(config))
+    calls = []
+    monkeypatch.setattr(mod, "_cli", lambda *a: calls.append(a) or "[]")
+    monkeypatch.setattr(sys, "argv", ["apply_service_tags.py", "-t", "staging", "--bundle-json", str(path), "--dry-run"])
+    assert mod.main() == 0
+    assert all(c[0] != "bundle" for c in calls)  # no second `bundle validate`
+    assert "add project=p" in capsys.readouterr().out
+
+
 def test_apply_service_tags_plan_is_idempotent():
     mod = _load(SCRIPTS / "apply_service_tags.py", "apply_service_tags")
     desired = {"project": "p", "environment": "prod"}

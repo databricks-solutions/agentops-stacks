@@ -5,9 +5,9 @@
 # filter on service tags, which lets a budget alert on or block this project's
 # LLM spend per environment (see docs/usage-tracking.md and the budget-ops skill).
 #
-# Preview: the bundle model_services resource is Beta. The service name is
-# <catalog>.<schema>.{{ (regexp "_").ReplaceAllString .input_project_name "-" }}-llm, so dev deployments that share a
-# catalog share one service. Manage it with the unity-gateway-ops skill.
+# Preview: the bundle model_services resource is Beta. The service lives in the
+# project schema (development mode prefixes that schema per user, so each
+# developer gets their own service). Manage it with the unity-gateway-ops skill.
 variables:
   llm_model:
     description: Databricks-hosted pay-per-token model (system.ai) the model service routes to

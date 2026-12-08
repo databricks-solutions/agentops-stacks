@@ -12,7 +12,7 @@ resource). Existing keys with a different value are updated; tags this script
 doesn't manage are left alone.
 
 Usage (bundle root, workspace auth):
-    python3 scripts/apply_service_tags.py -t staging [--dry-run]
+    python3 scripts/apply_service_tags.py -t staging [--dry-run] [--bundle-json bundle-staging.json]
 
 Permissions: the deployer owns the services it created, which is enough. For
 governed tag keys, it also needs ASSIGN on the tag policy.
@@ -106,9 +106,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("-t", "--target", required=True)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--bundle-json", help="reuse `bundle validate -t <target> -o json` output instead of rerunning it")
     args = parser.parse_args()
 
-    config = json.loads(_cli("bundle", "validate", "-t", args.target, "-o", "json"))
+    if args.bundle_json:
+        with open(args.bundle_json) as f:
+            config = json.load(f)
+    else:
+        config = json.loads(_cli("bundle", "validate", "-t", args.target, "-o", "json"))
     desired = desired_tags(config)
     try:
         found = list(services(config))

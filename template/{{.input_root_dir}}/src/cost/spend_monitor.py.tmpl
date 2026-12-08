@@ -19,6 +19,8 @@ dbutils.widgets.text("results_table", "")
 project = dbutils.widgets.get("project")
 environment = dbutils.widgets.get("environment")
 budget_usd = float(dbutils.widgets.get("monthly_budget_usd"))
+if budget_usd <= 0:
+    raise ValueError("monthly_budget_usd must be greater than 0; set it per target in databricks.yml.")
 results_table = dbutils.widgets.get("results_table")
 WARN_AT = 0.8  # also print a warning at 80% of the budget
 
@@ -48,7 +50,7 @@ ORDER BY list_cost_usd DESC
 by_product = spark.sql(BY_PRODUCT, args={"project": project, "environment": environment})
 display(by_product)
 spend_usd = sum(float(r["list_cost_usd"] or 0) for r in by_product.collect())
-pct = spend_usd / budget_usd if budget_usd else 0.0
+pct = spend_usd / budget_usd
 print(f"{project}/{environment}: ${spend_usd:,.2f} of ${budget_usd:,.2f} this month ({pct:.0%})")
 
 # COMMAND ----------
