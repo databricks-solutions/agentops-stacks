@@ -47,9 +47,15 @@ eval_gate:
     - |
       # evaluate_agent.py scores the target's UC eval table with Databricks-hosted judges and
       # exits non-zero when a gate fails. Host, catalog, schema and experiment come from the bundle.
-      eval "$(databricks bundle summary -t staging -o json | python3 -c 'import json, sys; d = json.load(sys.stdin); s = d["resources"]["schemas"]["project_schema"]; e = d["resources"].get("experiments", {}).get("experiment", {}).get("id"); print("export DATABRICKS_HOST=%s CATALOG=%s SCHEMA=%s MLFLOW_TRACKING_URI=databricks" % (d["workspace"]["host"], s["catalog_name"], s["name"])); e and print("export MLFLOW_EXPERIMENT_ID=%s" % e)')"
+      summary=$(databricks bundle summary -t staging -o json)
+      eval "$(printf '%s' "$summary" | python3 -c 'import json, sys; d = json.load(sys.stdin); s = d["resources"]["schemas"]["project_schema"]; print("export DATABRICKS_HOST=%s CATALOG=%s SCHEMA=%s MLFLOW_TRACKING_URI=databricks" % (d["workspace"]["host"], s["catalog_name"], s["name"]))')"
+      # Each agent is scored in the experiment its App traces to (its App resource named
+      # "experiment"), so its champion is its own last passing run. CLIs before v1.29
+      # print that link as ${resources.experiments.<key>.id}; follow it to the id.
+      agent_experiment='import json, sys; r = json.load(sys.stdin)["resources"]; ref = "${resources.experiments."; e = next((x["experiment"]["experiment_id"] for x in r.get("apps", {}).get(sys.argv[1], {}).get("resources", []) if x.get("name") == "experiment"), ""); e = r.get("experiments", {}).get(e[len(ref):-len(".id}")], {}).get("id") if e.startswith(ref) else e; print(e or "")'
       for gates_file in $(find src/agents -name "gates.yml" -path "*/eval/gates.yml"); do
         agent_dir=$(dirname "$(dirname "$gates_file")")
+        experiment_id=$(printf '%s' "$summary" | python3 -c "$agent_experiment" "$(basename "$agent_dir")")
         echo "Running eval gate for $agent_dir"
-        (cd "$agent_dir" && uv sync --frozen && uv run python eval/evaluate_agent.py) || exit 1
+        (cd "$agent_dir" && if [ -n "$experiment_id" ]; then export MLFLOW_EXPERIMENT_ID="$experiment_id"; fi && uv sync --frozen && uv run python eval/evaluate_agent.py) || exit 1
       done
