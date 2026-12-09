@@ -8,10 +8,12 @@ Grounded against the real output of Databricks CLI v1.1.0.
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -561,6 +563,72 @@ def test_github_eval_gate_reads_target_settings_from_bundle(tmp_path, workflow, 
     for var in ("DATABRICKS_HOST", "CATALOG", "SCHEMA", "MLFLOW_TRACKING_URI", "MLFLOW_EXPERIMENT_ID"):
         assert var in gate, f"{var} not set for the {workflow} eval gate"
     assert "databricks/setup-cli@" in gate
+
+
+def _bundle_summary(form):
+    """A two-agent `bundle summary -o json`: the scaffold's agent plus one added with /add-agent.
+
+    Each App links its own experiment through its resource named "experiment". Before
+    deploy no experiment has an id. Once deployed, CLIs before v1.29 still print the link
+    as a reference; v1.29+ print the resolved id.
+    """
+    ids = {} if form == "not_deployed" else {"experiment": "111", "support_experiment": "222"}
+    link = (lambda key: ids[key]) if form == "deployed_cli_1_29_plus" else (lambda key: f"${{resources.experiments.{key}.id}}")
+    agents = {"default": "experiment", "support": "support_experiment"}
+    return {
+        "workspace": {"host": "https://example.cloud.databricks.com"},
+        "resources": {
+            "schemas": {"project_schema": {"name": "proj", "catalog_name": "cat"}},
+            "experiments": {key: {"id": ids[key]} if key in ids else {} for key in agents.values()},
+            "apps": {
+                agent: {"resources": [{"name": "experiment", "experiment": {"experiment_id": link(key)}}]}
+                for agent, key in agents.items()
+            },
+        },
+    }
+
+
+def _run_eval_gate(tmp_path, ci_text, summary):
+    """Run a CI file's eval loop with stand-ins for `databricks` and `uv`.
+
+    Returns {agent: MLFLOW_EXPERIMENT_ID it ran with, or None if unset}.
+    """
+    lines = ci_text.splitlines()
+    start = next(i for i, line in enumerate(lines) if "summary=$(databricks bundle summary" in line)
+    end = next(i for i in range(start, len(lines)) if lines[i].strip() == "done")
+    script = textwrap.dedent("\n".join(lines[start:end + 1]))
+
+    work, bin_dir, log = tmp_path / "work", tmp_path / "bin", tmp_path / "uv.log"
+    for agent in ("default", "support", "no_app"):  # no_app: a gates.yml with no App behind it
+        (work / "src/agents" / agent / "eval").mkdir(parents=True)
+        (work / "src/agents" / agent / "eval/gates.yml").write_text("block: []\n")
+    bin_dir.mkdir()
+    (tmp_path / "summary.json").write_text(json.dumps(summary))
+    (bin_dir / "databricks").write_text(f'#!/bin/sh\ncat "{tmp_path / "summary.json"}"\n')
+    (bin_dir / "uv").write_text(
+        f'#!/bin/sh\n[ "$1" = run ] && echo "$(basename "$PWD") ${{MLFLOW_EXPERIMENT_ID-unset}}" >> "{log}"\nexit 0\n'
+    )
+    for stub in bin_dir.iterdir():
+        stub.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("MLFLOW_", "DATABRICKS_"))}
+    env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
+    subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=work, env=env, check=True)
+    ran = dict(line.split(" ", 1) for line in log.read_text().splitlines())
+    return {agent: None if value == "unset" else value for agent, value in ran.items()}
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the GitHub eval gate uses jq")
+@pytest.mark.parametrize("form", ["not_deployed", "deployed_cli_pre_1_29", "deployed_cli_1_29_plus"])
+@pytest.mark.parametrize("workflow", ["ci", "cd-staging", "cd-prod"])
+def test_eval_gate_scores_each_agent_in_its_own_experiment(tmp_path, workflow, form):
+    # The champion is the experiment's latest passing run, so agents sharing one
+    # experiment would be gated against each other's scores.
+    ci = read_file(gen(tmp_path), f".github/workflows/{DEFAULT_PROJECT_NAME}-bundle-{workflow}.yml")
+    ran = _run_eval_gate(tmp_path, ci, _bundle_summary(form))
+    if form == "not_deployed":
+        assert ran == {"default": None, "support": None, "no_app": None}  # named fallback experiment
+    else:
+        assert ran == {"default": "111", "support": "222", "no_app": None}
 
 
 # ---------------------------------------------------------------------------

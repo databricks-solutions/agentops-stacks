@@ -135,9 +135,9 @@ print(f"Created {len(eval_df)} manual examples")
 import mlflow
 import pandas as pd
 
-# Search for traces tagged as eval candidates. Production traces land in the
-# target's bundle experiment: pass its id as MLFLOW_EXPERIMENT_ID (from
-# `databricks bundle summary -t <target> -o json`).
+# Search for traces tagged as eval candidates. Production traces land in this
+# agent's bundle experiment, the one its App traces to: pass its id as
+# MLFLOW_EXPERIMENT_ID (from `databricks bundle summary -t <target> -o json`).
 mlflow.set_tracking_uri(os.environ.get("MLFLOW_TRACKING_URI", "databricks"))
 experiment_id = os.environ.get("MLFLOW_EXPERIMENT_ID") or mlflow.set_experiment(
     "/Shared/{{ .input_project_name }}_{{ .input_initial_agent_name }}_eval"
