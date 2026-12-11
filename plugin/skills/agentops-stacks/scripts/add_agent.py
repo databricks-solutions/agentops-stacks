@@ -184,7 +184,10 @@ def add_gateway_grant(project_root: Path, new_name: str):
     if principal in content:
         return
     # Appending is only safe while the grants list is the last block in the file.
-    if not re.search(r"^      grants:$", content, re.MULTILINE) or not content.rstrip().endswith("- EXECUTE"):
+    # Ignore trailing comment lines and an inline comment on the last privilege.
+    code_lines = [l for l in content.splitlines() if l.strip() and not l.lstrip().startswith("#")]
+    last = code_lines[-1].split("#", 1)[0].strip() if code_lines else ""
+    if not re.search(r"^      grants:[ \t]*(#.*)?$", content, re.MULTILINE) or last != "- EXECUTE":
         print(f"  WARN: no grants block in {gateway_path}; grant EXECUTE to {new_name}'s app by hand")
         return
     grant = f"""        - principal: {principal}

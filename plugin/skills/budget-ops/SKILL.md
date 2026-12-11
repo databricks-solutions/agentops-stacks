@@ -93,7 +93,7 @@ recipients:
 # Optional: limit each target's budgets to its workspace.
 workspace_ids:
   prod: 1234567890123456
-# Optional extra tag filters, beyond project and environment.
+# Optional extra tag filters. Can't override the project or environment keys.
 filter_tags:
   cost_center: "1234"
 targets:

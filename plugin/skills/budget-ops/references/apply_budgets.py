@@ -119,7 +119,11 @@ def _per_user_alert(cfg, where):
 
 
 def _filter(project, target, spec, project_key="project"):
-    tags = {project_key: project, "environment": target, **(spec.get("filter_tags") or {})}
+    extra = spec.get("filter_tags") or {}
+    reserved = sorted({project_key, "environment"} & set(extra))
+    if reserved:
+        raise SpecError(f"filter_tags can't set {', '.join(reserved)}; the project and target set them")
+    tags = {project_key: project, "environment": target, **extra}
     result = {"tags": [
         {"key": k, "value": {"operator": "IN", "values": [str(v)]}} for k, v in tags.items()
     ]}

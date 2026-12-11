@@ -549,6 +549,8 @@ def test_tags_disabled_renders_no_tagging(tmp_path):
             assert s not in content, f"{s!r} unexpectedly in {f}"
     assert not file_exists(p, "docs/usage-tracking.md")
     assert not file_exists(p, "scripts/create_usage_policy.sh")
+    assert not file_exists(p, "scripts/check_tags.py")
+    assert not file_exists(p, "scripts/apply_service_tags.py")
 
 
 def _presets_tags(project):
@@ -751,6 +753,13 @@ def test_check_tags_classic_job_needs_no_policy():
                        "job_clusters": [{"job_cluster_key": "main"}], "tasks": []}},
     }))
     assert errors == []
+
+
+def test_check_tags_job_without_tasks_needs_no_policy():
+    errors, warnings, _ = _check_tags_module().check(_bundle({
+        "jobs": {"j": {"tags": {"project": "p", "environment": "s"}, "tasks": []}},
+    }))
+    assert errors == [] and warnings == []
 
 
 def test_check_tags_warns_when_spend_alerts_notify_no_one():

@@ -20,6 +20,7 @@ governed tag keys, it also needs ASSIGN on the tag policy.
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -109,7 +110,9 @@ def main():
     parser.add_argument("--bundle-json", help="reuse `bundle validate -t <target> -o json` output instead of rerunning it")
     args = parser.parse_args()
 
-    if args.bundle_json:
+    # The CI check step writes --bundle-json only when check_tags.py runs, so fall
+    # back to a fresh validate if the file isn't there.
+    if args.bundle_json and os.path.exists(args.bundle_json):
         with open(args.bundle_json) as f:
             config = json.load(f)
     else:
@@ -124,8 +127,9 @@ def main():
         print("apply_service_tags: no Unity Gateway services in this bundle; nothing to do.")
         return 0
     if not desired:
-        print("apply_service_tags: presets.tags is empty; set cost tags in databricks.yml.", file=sys.stderr)
-        return 1
+        # check_tags.py is the gate for missing cost tags; don't fail the deploy twice.
+        print("apply_service_tags: presets.tags is empty; no service tags to apply.", file=sys.stderr)
+        return 0
 
     failed = False
     for entity_type, name in found:

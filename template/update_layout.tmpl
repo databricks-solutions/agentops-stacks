@@ -49,9 +49,13 @@
 {{ end }}
 
 # --- Usage tracking / cost attribution ---
+# All cost scripts live in scripts/, so this skips check_tags.py and
+# apply_service_tags.py too; CI only runs them when the files exist.
 {{ if (eq .input_enable_cost_tags `no`) }}
     {{ skip (printf `%s/%s` $root_dir `docs/usage-tracking.md`) }}
     {{ skip (printf `%s/%s` $root_dir `scripts`) }}
+    {{ skip (printf `%s/%s` $root_dir `scripts/check_tags.py`) }}
+    {{ skip (printf `%s/%s` $root_dir `scripts/apply_service_tags.py`) }}
 {{ end }}
 
 # Spend monitor needs cost tags to filter on, and is opt-in.

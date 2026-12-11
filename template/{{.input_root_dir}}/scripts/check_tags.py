@@ -68,11 +68,13 @@ def _has_policy(resource):
 
 
 def _is_serverless_job(job):
-    if job.get("job_clusters"):
+    tasks = job.get("tasks") or []
+    # No tasks means no compute yet, so there's no serverless spend to tag.
+    if not tasks or job.get("job_clusters"):
         return False
     return not any(
         t.get("new_cluster") or t.get("existing_cluster_id") or t.get("job_cluster_key")
-        for t in job.get("tasks") or []
+        for t in tasks
     )
 
 

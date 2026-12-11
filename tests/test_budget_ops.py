@@ -85,7 +85,10 @@ def test_example_spec_builds_expected_budgets():
     (lambda s: s.update(recipients=[]), "recipients"),
     (lambda s: s.update(recipients=["not-an-email"]), "email"),
     (lambda s: s["targets"]["prod"]["all_resources"].update(monthly_usd=[0]), "between"),
-], ids=["version", "duplicate", "too_many", "principal", "two_periods", "no_recipients", "bad_email", "zero"])
+    (lambda s: s.setdefault("filter_tags", {}).update(environment="prod"), "filter_tags"),
+    (lambda s: s.setdefault("filter_tags", {}).update(project="other"), "filter_tags"),
+], ids=["version", "duplicate", "too_many", "principal", "two_periods", "no_recipients", "bad_email", "zero",
+        "filter_env", "filter_project"])
 def test_spec_errors(mutate, needle):
     mod = _module()
     spec = copy.deepcopy(_example_spec())

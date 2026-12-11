@@ -232,6 +232,15 @@ def test_add_agent_grants_gateway_execute(tmp_path):
     ]
 
 
+def test_add_agent_grants_execute_despite_trailing_comments(tmp_path):
+    project = gen(tmp_path, input_llm_routing="gateway")
+    path = Path(project) / "resources" / "unity_gateway.yml"
+    path.write_text(path.read_text().rstrip("\n") + "  # app SP\n        # add more grants below\n")
+    p = _add_agent(tmp_path, project)
+    service = yaml.safe_load(read_file(p, "resources/unity_gateway.yml"))["resources"]["model_services"]["llm"]
+    assert len(service["grants"]) == 2
+
+
 def test_add_agent_relies_on_presets_for_cost_tags(tmp_path):
     p = _add_agent(tmp_path, gen(tmp_path, input_project_tag_key="sk-project"))
     config = yaml.safe_load(read_file(p, "databricks.yml"))

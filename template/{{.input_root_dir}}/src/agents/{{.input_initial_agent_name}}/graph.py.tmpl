@@ -40,7 +40,9 @@ def get_llm() -> ChatOpenAI:
     Apps, your CLI profile locally) is always fresh.
     """
     w = WorkspaceClient()
-    token = w.config.authenticate()["Authorization"].split(" ", 1)[1]
+    scheme, _, token = w.config.authenticate().get("Authorization", "").partition(" ")
+    if scheme != "Bearer" or not token:
+        raise RuntimeError("Unity Gateway needs a bearer token; check the Databricks auth config")
     return ChatOpenAI(
         model=f"{os.environ['CATALOG']}.{os.environ['SCHEMA']}.{LLM_MODEL_SERVICE}",
         base_url=f"{w.config.host.rstrip('/')}/ai-gateway/mlflow/v1",
