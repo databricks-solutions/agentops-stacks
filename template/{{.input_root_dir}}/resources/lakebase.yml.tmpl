@@ -10,6 +10,8 @@ resources:
       default_endpoint_settings:
         autoscaling_limit_min_cu: 0.5
         autoscaling_limit_max_cu: 2
-{{ if (eq .input_enable_cost_tags "yes") }}      # Usage tracking: Lakebase usage takes its tags from the serverless usage policy.
+{{ if (eq .input_enable_cost_tags "yes") }}      # Usage tracking: presets.tags doesn't reach Lakebase, so set the same cost tags
+      # here (billed under these) and attach the serverless usage policy.
+      custom_tags: {{ template `cost_tags_list` . }}
       {{ template `usage_policy_line` . }}
 {{ end }}

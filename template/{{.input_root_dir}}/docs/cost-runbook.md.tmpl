@@ -1,0 +1,60 @@
+# Cost runbook — {{ .input_project_name }}
+
+How this project's spend is attributed, limited, and alerted on, and what to do
+when an alert fires. Tagging details are in [`usage-tracking.md`](usage-tracking.md).
+
+## Controls
+
+| Control | Effect | Where | Who sets it |
+|---|---|---|---|
+| Cost tags | Attribution; every budget filters on them | `presets.tags` in `databricks.yml`, usage policy, Gateway service tags | Deployer (policy: workspace admin) |
+{{- if (eq .input_llm_routing `gateway`) }}
+| Gateway rate limits | Hard per-minute token cap; over-limit calls get HTTP 429 | `resources/unity_gateway.yml` | Deployer |
+{{- end }}
+{{- if (eq .input_enable_spend_alerts `yes`) }}
+| Spend monitor | Daily check of month-to-date spend against `monthly_budget_usd`; the job fails and emails `spend_alert_emails` | `resources/spend_monitor.yml` | Deployer, with `SELECT` on `system.billing` |
+{{- end }}
+| Account budget | Email alerts on all tagged spend | `governance/budgets.yml`, applied by `scripts/apply_budgets.py` | Account admin, workspace admin, or Budget Manager |
+| Unity Gateway budget | Alerts, and can block LLM spend at the highest threshold; per-user caps | same | same |
+
+Budgets aren't bundle resources. Use the `budget-ops` skill to write
+`governance/budgets.yml` and the apply script, or the handoff note for your
+admin. Blocking is approximate: in-flight requests finish and spend can
+overshoot. Spend is measured at list price.
+{{- if (eq .input_llm_routing `direct`) }}
+
+This project calls its LLM through a serving endpoint, not a Unity Gateway model
+service, so Unity Gateway budgets can't attribute or block its LLM spend. To get
+that, add a model service with the `unity-gateway-ops` skill and route the agent
+through it.
+{{- end }}
+{{- if (eq .input_enable_spend_alerts `yes`) }}
+
+Set the spend monitor per target in `databricks.yml`:
+
+```yaml
+targets:
+  prod:
+    variables:
+      monthly_budget_usd: "2000"
+      spend_alert_emails: [ml-platform-oncall@example.com]
+```
+{{- end }}
+
+## When an alert fires
+
+| Alert | First check | Actions |
+|---|---|---|
+| Gateway budget threshold or block | `system.ai_gateway.usage` for this service by caller | Lower `rate_limits`; fix retry loops or prompt growth; add a per-user cap. To raise the limit, edit `governance/budgets.yml` and rerun `apply_budgets.py --replace` |
+| Account budget or spend monitor | `system.billing.usage` by `billing_origin_product` and `usage_metadata` for `custom_tags['{{ .input_project_tag_key }}'] = '{{ .input_project_name }}'` | Find the product that grew: scale down Lakebase or Vector Search, stop runaway jobs, check agent traffic |
+| Untagged spend | Rows with this project's resources but no `{{ .input_project_tag_key }}` tag | Run `scripts/check_tags.py`; wire the usage policy (`scripts/enable_usage_policy.py`); rerun `scripts/apply_service_tags.py` |
+| HTTP 429 from the agent | Gateway rate limit reached | Expected under load; raise the limit in `resources/unity_gateway.yml` if the traffic is legitimate |
+
+## Close the loop
+
+- A cost regression from a code change becomes a test: add the prompt or
+  traffic pattern to the eval dataset, and check token usage in eval runs.
+- A resource that shipped without tags becomes a `check_tags.py` failure, which
+  already blocks the CI run.
+- A budget changed in the console gets mirrored back into
+  `governance/budgets.yml` so the spec stays the source of truth.

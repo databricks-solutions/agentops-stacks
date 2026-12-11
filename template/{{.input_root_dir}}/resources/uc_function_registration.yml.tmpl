@@ -4,13 +4,10 @@ resources:
       name: "${bundle.name}-uc-function-registration"
       description: "Register UC functions from SQL/Python definitions into ${var.catalog}.${var.schema}"
 {{ if (eq .input_enable_cost_tags "yes") }}      # Usage tracking: the task runs on serverless compute, which takes billing tags
-      # from the usage policy (don't rely on job tags for serverless). Classic compute
-      # bills under the cluster's custom_tags; see the job_clusters example below and
-      # docs/usage-tracking.md.
+      # from the usage policy (don't rely on job tags for serverless). The job's tags
+      # come from presets.tags in databricks.yml and are forwarded to job clusters,
+      # so classic compute bills under the same tags. See docs/usage-tracking.md.
       {{ template `usage_policy_line` . }}
-      tags:
-        project: {{ .input_project_name }}
-        environment: ${bundle.target}
 {{ end }}      # Classic compute instead of serverless: uncomment, then add
       # `job_cluster_key: main` to the task.{{ if (eq .input_enable_cost_tags "yes") }} To use an existing all-purpose
       # cluster (existing_cluster_id) instead, put the same custom_tags on that
@@ -21,11 +18,6 @@ resources:
       #       spark_version: 16.4.x-scala2.12  # TODO: pick a runtime
       #       node_type_id: ""  # TODO: pick a node type
       #       num_workers: 1
-{{- if (eq .input_enable_cost_tags "yes") }}
-      #       custom_tags:
-      #         project: {{ .input_project_name }}
-      #         environment: ${bundle.target}
-{{- end }}
       tasks:
         - task_key: register_functions
           notebook_task:

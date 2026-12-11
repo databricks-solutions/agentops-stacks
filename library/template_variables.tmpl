@@ -22,3 +22,49 @@
         # budget_policy_id: ${var.usage_policy_id}  # TODO: wire with scripts/enable_usage_policy.py — see docs/usage-tracking.md
     {{- end }}
 {{- end }}
+
+# Cost-attribution tags. One map per project, rendered from project name, the
+# deploy target, and input_extra_cost_tags ("k=v,k=v"), under the key
+# input_project_tag_key (default "project"). Every channel uses the same keys:
+# presets.tags, Lakebase custom_tags, the usage policy, and Unity Gateway service
+# tags. The project key, environment, and agent are reserved.
+# Extra tags as JSON objects, each prefixed with ", " (for the usage-policy body).
+{{ define `extra_cost_tags_json` -}}
+    {{- if .input_extra_cost_tags -}}
+        {{- range $pair := ((regexp ",").Split .input_extra_cost_tags -1) -}}
+            {{- $kv := ((regexp "=").Split $pair 2) -}}
+            , {"key": "{{ index $kv 0 }}", "value": "{{ index $kv 1 }}"}
+        {{- end -}}
+    {{- end -}}
+{{- end }}
+
+# Flow-style map for presets.tags: {"<project key>": "...", "environment": "${bundle.target}", ...}
+{{ define `cost_tags_map` -}}
+    {{- if or (eq .input_project_tag_key "environment") (eq .input_project_tag_key "agent") -}}
+        {{- fail "input_project_tag_key can't be 'environment' or 'agent'" -}}
+    {{- end -}}
+    {"{{ .input_project_tag_key }}": "{{ .input_project_name }}", "environment": "${bundle.target}"
+    {{- if .input_extra_cost_tags -}}
+        {{- range $pair := ((regexp ",").Split .input_extra_cost_tags -1) -}}
+            {{- $kv := ((regexp "=").Split $pair 2) -}}
+            {{- $k := index $kv 0 -}}
+            {{- if or (eq $k $.input_project_tag_key) (eq $k "environment") (eq $k "agent") -}}
+                {{- fail (print "input_extra_cost_tags: '" $k "' is reserved; it is set automatically") -}}
+            {{- end -}}
+            , "{{ $k }}": "{{ index $kv 1 }}"
+        {{- end -}}
+    {{- end -}}
+    }
+{{- end }}
+
+# Flow-style key/value list for resources whose custom_tags is a list (Lakebase).
+{{ define `cost_tags_list` -}}
+    [{key: "{{ .input_project_tag_key }}", value: "{{ .input_project_name }}"}, {key: "environment", value: "${bundle.target}"}
+    {{- if .input_extra_cost_tags -}}
+        {{- range $pair := ((regexp ",").Split .input_extra_cost_tags -1) -}}
+            {{- $kv := ((regexp "=").Split $pair 2) -}}
+            , {key: "{{ index $kv 0 }}", value: "{{ index $kv 1 }}"}
+        {{- end -}}
+    {{- end -}}
+    ]
+{{- end }}

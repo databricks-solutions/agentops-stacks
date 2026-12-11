@@ -147,6 +147,10 @@ the solution develops, not pre-installed:
   `governance/data_flows.md`; the prod-promotion workflow checks for presence.
 - **Monitoring** — configure trace destination, alert rules, and dashboards per
   resource as you deploy them.
+- **Cost governance** — cost tags are scaffolded (one `presets.tags` map, the usage
+  policy, Unity Gateway service tags, and a `check_tags.py` CI gate). Budgets are
+  admin-applied: add `governance/budgets.yml` with the `budget-ops` skill; the
+  prod-promotion workflow warns when it's absent.
 
 Each pattern is one PR's worth of additions to an existing scaffold. The plugin
 can propose and review these; a developer can apply them by hand from the docs.

@@ -148,6 +148,12 @@ Do not create, update, or delete Unity Gateway resources with product-specific
 CLI commands, REST calls, or SDK methods. DAB configuration is the source of
 truth.
 
+One exception: **service tags**. Gateway services have no `tags` field in
+the bundle schema, so the project's `scripts/apply_service_tags.py` applies the
+bundle's `presets.tags` as Unity Catalog tags after each deploy (CI runs it). It
+only adds or updates those tag keys. See [Cost attribution and spend
+limits](#cost-attribution-and-spend-limits).
+
 This first version creates new resources. It does not:
 
 - detect or migrate legacy Model Serving AI Gateway configuration;
@@ -155,7 +161,8 @@ This first version creates new resources. It does not:
 - replace, delete, or rename resources;
 - create target-specific variants or overrides of a service;
 - manage Unity Gateway Skills, Agent Services, service policies, budgets,
-  unified trace tables, or MCP user-mapped credentials.
+  unified trace tables, or MCP user-mapped credentials. Budgets belong to the
+  `budget-ops` skill, which needs the services tagged as described below.
 
 If the requested bundle resource key already exists, stop and show the existing
 definition. Do not overwrite it. If deployment reports that the three-part
@@ -433,6 +440,7 @@ When explicitly requested:
 
 ```bash
 databricks bundle deploy -t <target> --profile <PROFILE>
+python3 scripts/apply_service_tags.py -t <target>   # if the script exists
 databricks bundle summary -t <target> --profile <PROFILE>
 ```
 
@@ -447,6 +455,34 @@ runtime verification, not a second resource-management path:
   and call a read-only tool when one is available.
 
 Do not test a side-effecting MCP tool without separate user approval.
+
+## Cost attribution and spend limits
+
+Spend controls for Unity Gateway services come in three layers. Only the first
+lives in the bundle.
+
+| Layer | Effect | Where |
+|---|---|---|
+| `config.rate_limits` | Hard per-minute or per-hour cap on requests or tokens; over-limit calls are rejected | This bundle (any deployer with `MANAGE`) |
+| Service tags | Attribution. Every request through the service inherits them in `system.billing.usage.custom_tags` and `system.ai_gateway.usage.endpoint_tags` | `scripts/apply_service_tags.py` after deploy |
+| Unity Gateway budget | Monthly or daily spend threshold that alerts and can block (approximately, not an exact cap). Budgets match **service tags**, not request tags | Account or workspace admin, via the `budget-ops` skill |
+
+- Tag every new model, model provider, or MCP service with the project's cost
+  tags. Without them its spend isn't in any tag-scoped budget. The script tags
+  all three types; budgets attribute LLM spend to the model service the caller
+  invokes.
+- Setting tags needs ownership of the service (the deployer), or `APPLY TAG`
+  with `USE CATALOG` and `USE SCHEMA`. Governed tag keys also need `ASSIGN` on
+  the tag policy.
+- Request tags (header `Databricks-Ai-Gateway-Request-Tags`) only give a
+  per-request breakdown for reporting. Budgets ignore them. A per-agent budget
+  needs one model service per agent.
+- Provisioned-throughput destinations and endpoints that bypass the Gateway
+  aren't covered by Unity Gateway budgets.
+
+Scaffolds created with `input_llm_routing=gateway` already ship
+`resources/unity_gateway.yml` (service key `llm`) with service and per-user
+token limits, and route the agent through it.
 
 ## Security and operational record
 
@@ -464,8 +500,8 @@ Before declaring the change complete, report and document:
   preview features involved. Do not infer compliance eligibility.
 - **DASF posture:** UC governance and least privilege supplied by the pattern;
   customer-configured retention, identity propagation, network controls,
-  service policies, and budgets; unsupported controls that remain out of
-  scope.
+  service policies, and budgets (the `budget-ops` skill); unsupported controls
+  that remain out of scope.
 - **Closed loop:** which validation, evaluation, monitoring alert, or runbook
   will turn a production failure into a development change.
 

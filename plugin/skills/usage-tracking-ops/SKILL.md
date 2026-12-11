@@ -6,7 +6,8 @@ description: Set up and operate usage tracking / cost attribution for an AgentOp
 # usage-tracking-ops — Usage Tracking & Cost Attribution
 
 Covers tagging an AgentOps Stacks project so its Databricks usage can be attributed to
-the project, environment, and agent. Tags are for **tracking and monitoring**, not spend limits.
+the project, environment, and agent. Tags don't limit spend themselves, but every budget filters on
+them, so an untagged resource is spend no budget sees. Budgets and limits are the `budget-ops` skill.
 Say "serverless usage policy", never "budget policy". The bundle/API field is still named
 `budget_policy_id`, and the CLI group is still `databricks account budget-policy`.
 
@@ -30,8 +31,21 @@ References: [Use tags to attribute and track usage](https://docs.databricks.com/
 | `project` | bundle name | the usage policy (serverless) and every classic/experiment resource |
 | `environment` | `${bundle.target}` | the usage policy (serverless) and every classic/experiment resource |
 | `agent` | agent name | per-agent MLflow experiments |
+| extras | `input_extra_cost_tags` (e.g. `cost_center`) | same as `project`/`environment` |
 
-Serverless resources (Apps, Vector Search, Lakebase) get tags only from the usage policy.
+The project key is configurable (`input_project_tag_key`, recorded as `cost.project_tag_key` in the
+manifest). Use it wherever this skill says `project`. Pick a team-owned key when the account already
+governs `project`: governed tags reject unlisted values on Unity Gateway service tags.
+
+The map is defined once, in `presets.tags` in `databricks.yml` (projects scaffolded before this
+have per-resource tags instead; see operation 2). `presets.tags` reaches jobs (and job clusters),
+pipelines, clusters, instance pools, SQL warehouses, experiments, and models, filling only keys a
+resource doesn't set. It doesn't reach Apps, Vector Search, Lakebase, serving endpoints, or Unity
+Gateway services.
+
+Apps and Vector Search get tags only from the usage policy; Lakebase also sets `custom_tags`.
+Unity Gateway model and MCP services get **service tags** from `scripts/apply_service_tags.py`
+after deploy, because the bundle schema has no tag field for them; Unity Gateway budgets match them.
 Policies never tag classic compute. Per-agent app usage comes from `usage_metadata.app_name`.
 
 Policy facts to keep in mind:
@@ -46,12 +60,16 @@ Policy facts to keep in mind:
 
 | File | Mechanism |
 |---|---|
-| `databricks.yml` | `variables.usage_policy_id`. Each app has `budget_policy_id: ${var.usage_policy_id}` |
-| `resources/lakebase.yml` | `budget_policy_id` only (tags come from the policy) |
+| `databricks.yml` | `presets.tags` (the cost tag map), `variables.usage_policy_id`. Each app has `budget_policy_id: ${var.usage_policy_id}` |
+| `resources/lakebase.yml` | `custom_tags` (same keys as `presets.tags`) plus `budget_policy_id` |
 | `resources/vector_search.yml` | `budget_policy_id` on the VS endpoint (no direct tags). Name is shared across targets, so targets in one workspace share the endpoint and its policy. Index-level policies exist but aren't in the bundle schema; set them in the UI or with `update_index_budget_policy()` |
-| `resources/data_pipeline.yml` | serverless pipeline: `tags` map plus `budget_policy_id` |
-| `resources/uc_function_registration.yml` | Runs on serverless: billing tags come from `budget_policy_id`; the job `tags` map labels the job. A commented `job_clusters` example sets `custom_tags` for classic compute. An `existing_cluster_id` cluster must carry its own `custom_tags` |
-| `resources/experiment.yml` | experiment `tags` list (not billed, but links traces) |
+| `resources/data_pipeline.yml` | serverless pipeline: tags from `presets.tags`, plus `budget_policy_id` |
+| `resources/uc_function_registration.yml` | Runs on serverless: billing tags come from `budget_policy_id`; job tags come from `presets.tags` and are forwarded to job clusters. An `existing_cluster_id` cluster must carry its own `custom_tags` |
+| `resources/experiment.yml` | `presets.tags` plus an `agent` tag (not billed, but links traces) |
+| `resources/unity_gateway.yml` (`input_llm_routing=gateway`) | Model service; tagged after deploy by `scripts/apply_service_tags.py` |
+| `resources/spend_monitor.yml` (`input_enable_spend_alerts=yes`) | Daily alert-only job comparing month-to-date spend with `monthly_budget_usd` |
+| `scripts/check_tags.py` | Run in CI on `bundle validate -o json`: fails on missing tag keys everywhere; a serverless resource without a policy is an error for `prod` and a warning elsewhere (`--policy-required-targets` changes that) |
+| `scripts/apply_service_tags.py` | Run in CI after deploy: applies `presets.tags` as Unity Gateway service tags |
 | `scripts/create_usage_policy.sh` | Creates one policy per target and wires it in (needs an account-level CLI profile) |
 | `scripts/enable_usage_policy.py` | Writes policy IDs into `databricks.yml` and uncomments the `budget_policy_id` lines. Refuses if a target lacks an ID |
 | `docs/usage-tracking.md` | Project-specific guide, including console steps for an admin |
@@ -116,6 +134,8 @@ Add exactly what the template renders with `input_enable_cost_tags=yes`:
 
 ```yaml
 # databricks.yml
+presets:
+  tags: {"project": "<project>", "environment": "${bundle.target}"}   # plus any org keys
 variables:
   usage_policy_id:
     description: Serverless usage policy ID for usage tracking and cost attribution
@@ -128,34 +148,22 @@ resources:
 
 ```yaml
 # resources/lakebase.yml (postgres_projects.memory)
+      custom_tags: [{key: "project", value: "<project>"}, {key: "environment", value: "${bundle.target}"}]
       # budget_policy_id: ${var.usage_policy_id}
 
-# resources/uc_function_registration.yml and resources/data_pipeline.yml
-      # budget_policy_id: ${var.usage_policy_id}
-      tags:
-        project: <project>
-        environment: ${bundle.target}
-
-# Any job on classic compute: tag the cluster, since serverless policies don't cover it
-      job_clusters:
-        - job_cluster_key: main
-          new_cluster:
-            custom_tags:
-              project: <project>
-              environment: ${bundle.target}
-
+# resources/uc_function_registration.yml, resources/data_pipeline.yml,
 # resources/vector_search.yml (vector_search_endpoints.vs_endpoint)
       # budget_policy_id: ${var.usage_policy_id}
 
 # resources/experiment.yml and each per-agent experiment in databricks.yml
       tags:
-        - key: project
-          value: <project>
-        - key: environment
-          value: ${bundle.target}
         - key: agent
           value: <agent>
 ```
+
+Jobs, pipelines, and experiments then get `project`/`environment` from `presets.tags`. Copy
+`scripts/check_tags.py` (and `scripts/apply_service_tags.py` if the project has Unity Gateway
+services) from a freshly rendered template, and add their CI steps from the rendered workflows.
 
 Never leave `budget_policy_id: ${var.usage_policy_id}` live while the variable is empty.
 Keep it commented until a real ID is set, then wire it with operation 1 step 2. Copy
@@ -167,14 +175,15 @@ Then `databricks bundle validate -t dev`.
 
 | Resource | Add |
 |---|---|
-| Job cluster (`job_clusters[].new_cluster`) | `custom_tags: {project: <project>, environment: ${bundle.target}}` |
+| Job, job cluster, pipeline, cluster, instance pool, SQL warehouse | nothing: `presets.tags` covers them |
 | Existing all-purpose cluster (`existing_cluster_id`) | the same `custom_tags` on the cluster itself; the job can't tag it |
-| Serverless job (no cluster set) | `budget_policy_id: ${var.usage_policy_id}` for billing (don't rely on job tags for serverless), plus job `tags` to label the job |
-| Serverless pipeline (`serverless: true`) | pipeline `tags` plus `budget_policy_id: ${var.usage_policy_id}`. Job-triggered pipelines don't inherit the job's policy, so set it on the pipeline |
-| SQL warehouse | `tags: {custom_tags: [{key: project, value: <project>}, {key: environment, value: ${bundle.target}}]}` (not covered by usage policies) |
-| Model serving endpoint | `tags: [{key: project, value: <project>}, ...]` plus `budget_policy_id: ${var.usage_policy_id}` |
-| Lakebase project | `budget_policy_id: ${var.usage_policy_id}` only |
+| Serverless job or pipeline | `budget_policy_id: ${var.usage_policy_id}` for billing. Job-triggered pipelines don't inherit the job's policy, so set it on the pipeline |
+| Model serving endpoint | `tags: [{key: project, value: <project>}, ...]` with every cost key, plus `budget_policy_id: ${var.usage_policy_id}` |
+| Lakebase project or database instance | `custom_tags` with every cost key, plus `budget_policy_id` (projects) / `usage_policy_id` (instances, Beta) |
 | Vector Search endpoint / App | `budget_policy_id: ${var.usage_policy_id}` only |
+| Unity Gateway model or MCP service | nothing in the bundle; `scripts/apply_service_tags.py` tags it after deploy |
+
+CI's `check_tags.py` flags any of these that are missing tags.
 
 Limits: max 20 custom tags per resource. Keys and values may only contain letters, digits, and
 `+ - = . , _ : @` (no spaces or `/`).
@@ -212,6 +221,7 @@ experiment `agent` tag. Estimates use list price. Your negotiated rate may diffe
 |---|---|---|
 | Deploy: permission denied on `budget_policy_id` | Deploying identity lacks **User** on the policy | Grant User on the policy to the user/SP (step 1.4) |
 | Deploy: policy not found / invalid ID | Wrong account or a typo | Re-check `usage_policy_id` per target, then `databricks account budget-policy get <id>` |
+| `apply_service_tags.py`: "not an allowed value for tag policy key" | The key is a governed tag and the value isn't in its allowed list (an empty list allows nothing) | Add the value to the tag policy (`MANAGE` on it), or scaffold with a team-owned `input_project_tag_key` |
 | Usage stopped being tagged, deploys still succeed | The policy was deleted. Resources keep its ID, but it applies no tags | Create a new policy and wire its ID in (step 1) |
 | Resource got a policy you didn't set | The deployer has access to policies, so one is applied by default (the only one, or the alphabetically first) | Set `budget_policy_id` explicitly |
 | Serverless pipeline tags lag after a policy change | Pipeline is in development mode | Expected: up to 24 hours to propagate |
@@ -220,5 +230,7 @@ experiment `agent` tag. Estimates use list price. Your negotiated rate may diffe
 | No rows yet | Billing lag | `system.billing.usage` lags by a few hours |
 | Tag rejected at deploy | Invalid characters (space, `/`) or more than 20 tags | Fix the key/value. Project and agent names are already safe |
 | Job usage has no tags | Serverless: `budget_policy_id` still commented. Classic: the cluster lacks `custom_tags` (job tags don't reach an `existing_cluster_id` cluster) | Attach the policy, or add `custom_tags` to the job cluster or existing cluster |
+| CI fails in `check_tags.py` | A resource lacks a `presets.tags` key, or (prod only) a serverless resource has no live `budget_policy_id` | Add the tags (operation 3) or wire the usage policy (operation 1) |
+| Gateway LLM spend missing from a budget | Service has no service tags, or the agent calls a serving endpoint directly | Run `scripts/apply_service_tags.py -t <target>`; route the agent through the model service (`unity-gateway-ops`) |
 | VS usage all under one `environment` | Targets share a workspace, so they share the one VS endpoint | Expected. Give each target its own endpoint name if you need the split |
 | `environment` wrong for serverless usage | One shared policy across targets | Create one policy per target and override `usage_policy_id` per target |

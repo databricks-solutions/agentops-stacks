@@ -22,7 +22,11 @@ deploy_prod:
   environment: production
   script:
     - databricks bundle validate -t prod
+    # Cost-tag check: no-op unless scripts/check_tags.py exists (see docs/usage-tracking.md).
+    - if [ -f scripts/check_tags.py ]; then databricks bundle validate -t prod -o json > bundle-prod.json || exit 1; python3 scripts/check_tags.py < bundle-prod.json || exit 1; fi
     - databricks bundle deploy -t prod
+    # Service tags for Unity Gateway services (budgets match them); no-op without the script.
+    - if [ -f scripts/apply_service_tags.py ]; then python3 scripts/apply_service_tags.py -t prod --bundle-json bundle-prod.json || exit 1; fi
 
 eval_gate:
   stage: deploy
@@ -53,3 +57,13 @@ governance_check:
         echo "governance/posture.md exists but is empty." >&2
         exit 1
       fi
+
+# Prod spend should be covered by a budget. Warn, don't fail: budgets are
+# applied by an admin outside this pipeline (budget-ops skill).
+budget_check:
+  stage: deploy
+  needs: [deploy_prod]
+  allow_failure: true
+  before_script: []
+  script:
+    - if [ ! -f governance/budgets.yml ]; then echo "No governance/budgets.yml. Prod spend has no budget; see docs/cost-runbook.md." >&2; exit 1; fi

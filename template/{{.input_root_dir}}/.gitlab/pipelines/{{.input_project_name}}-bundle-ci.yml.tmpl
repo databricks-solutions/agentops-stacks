@@ -33,6 +33,8 @@ validate_bundle:
   stage: test
   script:
     - databricks bundle validate -t staging
+    # Cost-tag check: no-op unless scripts/check_tags.py exists (see docs/usage-tracking.md).
+    - if [ -f scripts/check_tags.py ]; then databricks bundle validate -t staging -o json > bundle-staging.json || exit 1; python3 scripts/check_tags.py < bundle-staging.json || exit 1; fi
 
 eval_gate:
   stage: test

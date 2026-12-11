@@ -76,7 +76,8 @@ This is a fresh AgentOps Stacks scaffold. The CI/CD pipelines are wired but the 
 | **Eval gates** | `evaluation/thresholds.yml` + `evaluation/gate.py` | CI workflows auto-detect them and refuse to promote when thresholds are breached |
 | **Governance posture** | `governance/posture.md` (DASF mapping) and `governance/data_flows.md` | Prod-promotion workflow verifies posture is documented |
 | **Monitoring** | Trace destination configured in code + alert rules per serving endpoint | Production observability and on-call response |
-
+{{ if (eq .input_enable_cost_tags "yes") }}| **Budgets** | `governance/budgets.yml` via the `budget-ops` skill (an admin applies it with `scripts/apply_budgets.py`) | Budgets filter on the scaffolded cost tags; prod promotion warns when none is recorded. See `docs/cost-runbook.md` |
+{{ end }}
 The agentops-stacks plugin will eventually provide interactive commands for each (`/add-eval-gate`, `/audit-governance`, `/add-monitoring`). Until the plugin is available, apply patterns manually — the conventions in this file are sufficient guidance.
 
 ### When a coding agent first opens this project

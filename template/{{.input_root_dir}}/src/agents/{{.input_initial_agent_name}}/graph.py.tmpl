@@ -6,10 +6,19 @@ Edit tools.py to control tool selection.
 
 import os
 import logging
+{{- if (eq .input_llm_routing "gateway") }}
+import json
+from pathlib import Path
+{{- end }}
 
 from langgraph.graph import START, END, StateGraph, MessagesState
 from langgraph.prebuilt import ToolNode
+{{ if (eq .input_llm_routing "gateway") -}}
+from databricks.sdk import WorkspaceClient
+from langchain_openai import ChatOpenAI
+{{- else -}}
 from databricks_langchain import ChatDatabricks
+{{- end }}
 from tools import get_tools
 {{ if (eq .input_use_vector_search "yes") }}
 from databricks_langchain import DatabricksVectorSearch
@@ -17,7 +26,40 @@ from langchain_core.messages import SystemMessage, HumanMessage
 {{ end }}
 
 logger = logging.getLogger(__name__)
+{{ if (eq .input_llm_routing "gateway") -}}
+# Unity Gateway model service (resources/unity_gateway.yml). Its rate limits and
+# service tags apply to every call, so budgets can attribute and cap this spend.
+LLM_MODEL_SERVICE = os.environ.get("LLM_MODEL_SERVICE", "{{ (regexp "_").ReplaceAllString .input_project_name "-" }}-llm")
+AGENT_NAME = Path(__file__).resolve().parent.name
+
+
+def get_llm() -> ChatOpenAI:
+    """OpenAI-compatible client for the project's Unity Gateway model service.
+
+    Built per call so the OAuth token (the app's service principal in Databricks
+    Apps, your CLI profile locally) is always fresh.
+    """
+    w = WorkspaceClient()
+    scheme, _, token = w.config.authenticate().get("Authorization", "").partition(" ")
+    if scheme != "Bearer" or not token:
+        raise RuntimeError("Unity Gateway needs a bearer token; check the Databricks auth config")
+    return ChatOpenAI(
+        model=f"{os.environ['CATALOG']}.{os.environ['SCHEMA']}.{LLM_MODEL_SERVICE}",
+        base_url=f"{w.config.host.rstrip('/')}/ai-gateway/mlflow/v1",
+        api_key=token,
+        # Request tags give a per-agent breakdown in Gateway usage tables. Budgets
+        # match service tags only, so these are for reporting, not limits.
+        default_headers={
+            "Databricks-Ai-Gateway-Request-Tags": json.dumps({"agent": AGENT_NAME}),
+        },
+    )
+{{- else -}}
 LLM_ENDPOINT = os.environ.get("LLM_ENDPOINT", "databricks-claude-sonnet-4-5")
+
+
+def get_llm() -> ChatDatabricks:
+    return ChatDatabricks(endpoint=LLM_ENDPOINT)
+{{- end }}
 
 {{ if (eq .input_use_vector_search "yes") }}
 # --- Vector Search retriever ---
@@ -41,7 +83,7 @@ def get_relevant_chunks(query: str, k: int = 5) -> list[str]:
 def agent_node(state: MessagesState) -> dict:
     """Call the LLM with tools bound."""
     tools = get_tools()
-    llm = ChatDatabricks(endpoint=LLM_ENDPOINT)
+    llm = get_llm()
     if tools:
         llm = llm.bind_tools(tools)
     response = llm.invoke(state["messages"])

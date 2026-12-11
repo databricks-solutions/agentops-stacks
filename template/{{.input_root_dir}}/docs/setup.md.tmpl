@@ -219,6 +219,45 @@ Prerequisites and notes:
 
 ---
 {{ end }}
+{{ if (eq .input_llm_routing "gateway") -}}
+## 2f. Unity Gateway model service
+
+The agent calls the project's model service `<catalog>.<schema>.{{ (regexp "_").ReplaceAllString .input_project_name "-" }}-llm`
+(`resources/unity_gateway.yml`) instead of a serving endpoint.
+
+- The workspace needs Unity Gateway. The bundle `model_services` resource is Beta.
+- The deploying identity needs `USE CATALOG`, `USE SCHEMA`, and create privileges
+  on the project schema, and must be able to use the destination model
+  (`system.ai.<llm_model>`).
+- The bundle grants the app service principal `EXECUTE` on the service. It also
+  needs `USE CATALOG` and `USE SCHEMA`:
+
+  ```sql
+  GRANT USE CATALOG ON CATALOG <catalog> TO `<app-service-principal-client-id>`;
+  GRANT USE SCHEMA ON SCHEMA <catalog>.<schema> TO `<app-service-principal-client-id>`;
+  ```
+
+- CI tags the service after each deploy (`scripts/apply_service_tags.py`) so Unity
+  Gateway budgets can match it. See `docs/usage-tracking.md`.
+
+{{ end -}}
+{{ if (and (eq .input_enable_cost_tags "yes") (eq .input_enable_spend_alerts "yes")) -}}
+## 2g. Spend monitor
+
+`resources/spend_monitor.yml` reads system billing tables. Grant its run-as
+identity (you in dev, the deploy SP in staging/prod) read access, as a metastore
+or account admin:
+
+```sql
+GRANT USE CATALOG ON CATALOG system TO `<identity>`;
+GRANT USE SCHEMA ON SCHEMA system.billing TO `<identity>`;
+GRANT SELECT ON TABLE system.billing.usage TO `<identity>`;
+GRANT SELECT ON TABLE system.billing.list_prices TO `<identity>`;
+```
+
+Set `monthly_budget_usd` and `spend_alert_emails` per target (`docs/cost-runbook.md`).
+
+{{ end -}}
 ## 3. Local development
 
 Configure a Databricks CLI profile for your dev workspace so you can run `databricks bundle validate` and `databricks bundle deploy` from your machine.
