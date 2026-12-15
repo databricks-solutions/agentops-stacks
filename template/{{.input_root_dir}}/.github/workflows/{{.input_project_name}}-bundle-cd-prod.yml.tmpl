@@ -29,8 +29,19 @@ jobs:
       - uses: databricks/setup-cli@{{template `cli_version` .}} # {{template `cli_version_tag` .}}
       - name: Validate bundle for prod
         run: databricks bundle validate -t prod
+      - name: Check cost tags for prod
+        # Fails if a resource would deploy without the presets.tags keys, or a
+        # serverless resource has no usage policy (budgets can't see untagged spend).
+        if: hashFiles('scripts/check_tags.py') != ''
+        run: |
+          databricks bundle validate -t prod -o json > bundle-prod.json
+          python3 scripts/check_tags.py < bundle-prod.json
       - name: Deploy bundle to prod
         run: databricks bundle deploy -t prod
+      - name: Apply service tags to Unity Gateway services
+        # model_services have no bundle tags field; budgets match service tags.
+        if: hashFiles('scripts/apply_service_tags.py') != ''
+        run: python3 scripts/apply_service_tags.py -t prod --bundle-json bundle-prod.json
 
   # See detect_patterns rationale in the PR-check workflow.
   detect_patterns:
@@ -38,6 +49,7 @@ jobs:
     outputs:
       has_eval: {{`${{ steps.check.outputs.has_eval }}`}}
       has_governance: {{`${{ steps.check.outputs.has_governance }}`}}
+      has_budget: {{`${{ steps.check.outputs.has_budget }}`}}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - id: check
@@ -51,6 +63,11 @@ jobs:
             echo "has_governance=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_governance=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -f governance/budgets.yml ]; then
+            echo "has_budget=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_budget=false" >> "$GITHUB_OUTPUT"
           fi
 
   eval_gate:
@@ -83,3 +100,13 @@ jobs:
             exit 1
           fi
           # Stricter checks will land when the plugin's /audit-governance pattern is defined.
+
+  # Prod spend should be covered by a budget. Warn, don't fail: budgets are
+  # applied by an admin outside this pipeline (budget-ops skill).
+  budget_check:
+    needs: [deploy, detect_patterns]
+    if: {{`${{ needs.detect_patterns.outputs.has_budget != 'true' }}`}}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Warn when no budget is recorded
+        run: echo "::warning::No governance/budgets.yml. Prod spend has no budget; see docs/cost-runbook.md."

@@ -5,11 +5,8 @@ resources:
       # parent directory. Group experiments by bundle.name when browsing.
       name: /Shared/${bundle.name}_${bundle.target}
       artifact_location: dbfs:/Volumes/${var.catalog}/${var.schema}/artifacts
-{{ if (eq .input_enable_cost_tags "yes") }}      tags:
-        - key: project
-          value: {{ .input_project_name }}
-        - key: environment
-          value: ${bundle.target}
+{{ if (eq .input_enable_cost_tags "yes") }}      # project/environment come from presets.tags; agent links traces to an agent.
+      tags:
         - key: agent
           value: {{ .input_initial_agent_name }}
 {{ end }}

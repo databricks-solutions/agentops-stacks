@@ -1,0 +1,49 @@
+# Unity Gateway model service for {{ .input_project_name }} (input_llm_routing=gateway).
+#
+# The agent calls this service instead of a serving endpoint, so every LLM call
+# carries the service's rate limits and service tags. Unity Gateway budgets
+# filter on service tags, which lets a budget alert on or block this project's
+# LLM spend per environment (see docs/usage-tracking.md and the budget-ops skill).
+#
+# Preview: the bundle model_services resource is Beta. The service lives in the
+# project schema (development mode prefixes that schema per user, so each
+# developer gets their own service). Manage it with the unity-gateway-ops skill.
+variables:
+  llm_model:
+    description: Databricks-hosted pay-per-token model (system.ai) the model service routes to
+    # The destination is the model, not Databricks' own system.ai model service:
+    # system.ai.claude-sonnet-4-5 (a service) routes to
+    # models/system.ai.databricks-claude-sonnet-4-5 (this value).
+    default: databricks-claude-sonnet-4-5
+
+resources:
+  model_services:
+    llm:
+      parent: schemas/${var.catalog}.${resources.schemas.project_schema.name}
+      model_service_id: {{ (regexp "_").ReplaceAllString .input_project_name "-" }}-llm
+      comment: "Governed LLM route for ${bundle.name} (${bundle.target})"
+      config:
+        routing:
+          destinations:
+            - name: primary
+              destination_type: DESTINATION_TYPE_PAY_PER_TOKEN_FOUNDATION_MODEL
+              pay_per_token_config:
+                model: models/system.ai.${var.llm_model}
+        # Hard throughput caps. Keep the same list in every target. Tune to the
+        # traffic you expect; requests over a limit are rejected (HTTP 429).
+        # Monthly/daily spend limits are Unity Gateway budgets, not rate limits.
+        rate_limits:
+          # Ceiling for the whole service, across all callers.
+          - key: RATE_LIMIT_KEY_SERVICE
+            renewal_period: RATE_LIMIT_RENEWAL_PERIOD_MINUTE
+            tokens: 200000
+          # Default per-caller cap (developers, and end users if you add OBO).
+          - key: RATE_LIMIT_KEY_USER_DEFAULT
+            renewal_period: RATE_LIMIT_RENEWAL_PERIOD_MINUTE
+            tokens: 50000
+      grants:
+        # The agent app's service principal calls the service. It also needs
+        # USE CATALOG and USE SCHEMA on the parents (docs/setup.md).
+        - principal: ${resources.apps.{{ .input_initial_agent_name }}.service_principal_client_id}
+          privileges:
+            - EXECUTE

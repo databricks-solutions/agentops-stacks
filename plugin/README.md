@@ -16,6 +16,7 @@ The plugin and the [DAB template](../template/) share the same scaffold contract
 | **`add-agent`** | `add agent`, `new agent`, `create another agent` | Adds a new agent to an existing project — copies an existing agent as a template and wires it into `databricks.yml` and the manifest. |
 | **`add-supervisor`** | `add supervisor`, `add a router`, `orchestrate my agents` | Checks whether a supervisor is warranted, then scaffolds a custom LangGraph supervisor that routes across the project's agents into `databricks.yml` and the manifest — gated by the same eval loop as any agent. |
 | **`usage-tracking-ops`** | `track usage`, `cost attribution`, `tag resources`, `usage policy` | Tags project resources (`project`/`environment`/`agent`) and attaches a serverless usage policy for cost attribution. Retrofits tags onto existing scaffolds and queries attributed usage in `system.billing.usage`. |
+| **`budget-ops`** | `budget`, `spend limit`, `cap cost`, `block usage`, `cost alert` | Writes `governance/budgets.yml` (account and Unity Gateway budgets filtered on the project's cost tags, with optional blocking and per-user caps) and the admin-run `apply_budgets.py`, or a handoff note when the user isn't an admin. |
 | **`unity-gateway-ops`** | `add model service`, `add model provider service`, `add MCP service`, `add Unity Gateway resource` | Adds a new DAB-owned model service, model provider service, or MCP service to an existing scaffold and guides validation, planning, and promotion. |
 
 ### Commands
@@ -132,9 +133,12 @@ plugin/
     │   └── SKILL.md                             # add-agent skill (wires new agent into existing project)
     ├── add-supervisor/
     │   └── SKILL.md                             # add-supervisor skill (routes across agents; best-fit pattern)
-    └── unity-gateway-ops/
-        ├── SKILL.md                             # DAB authoring for governed AI services
-        └── references/                          # model, provider, and MCP resource contracts
+    ├── unity-gateway-ops/
+    │   ├── SKILL.md                             # DAB authoring for governed AI services
+    │   └── references/                          # model, provider, and MCP resource contracts
+    └── budget-ops/
+        ├── SKILL.md                             # budgets and spend limits (admin handoff)
+        └── references/apply_budgets.py          # governance/budgets.yml -> account budgets
 ```
 
 Each skill has a `SKILL.md` and can include skill-local references. There's no

@@ -46,7 +46,7 @@ Evaluation gates are pre-scaffolded under `src/agents/<name>/eval/`. Governance 
 - **Governance posture** — apply by adding `governance/posture.md` and `governance/data_flows.md`; the prod-promotion workflow checks for presence.
 - **Monitoring** — apply per-resource as you deploy them (trace destination in code, alert rules per endpoint, etc.).
 {{- if (eq .input_enable_cost_tags `yes`) }}
-- **Usage tracking** — resources are tagged with `project`, `environment`, and `agent` for cost attribution in `system.billing.usage`. Serverless usage is tagged through a serverless usage policy. See [`docs/usage-tracking.md`](docs/usage-tracking.md).
+- **Usage tracking** — resources are tagged with `project`, `environment`, and `agent` for cost attribution in `system.billing.usage`. Serverless usage is tagged through a serverless usage policy. See [`docs/usage-tracking.md`](docs/usage-tracking.md). Budgets, limits, and alert response: [`docs/cost-runbook.md`](docs/cost-runbook.md).
 {{- end }}
 
 Use the agentops-stacks plugin (Claude Code, Cursor, or Genie Code) for interactive guidance. Install with `./plugin/skills/install_skills.sh` or run the `install_genie_code_skills.py` notebook. Then say "walk me through the agentops lifecycle" or run `/agentops-lifecycle`.

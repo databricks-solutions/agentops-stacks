@@ -1,0 +1,41 @@
+# Spend monitor for {{ .input_project_name }} (input_enable_spend_alerts=yes).
+#
+# A daily serverless job sums month-to-date list-price spend for this project and
+# target from system.billing.usage (custom_tags project/environment) and fails
+# when it passes var.monthly_budget_usd, which triggers the email notification.
+# Alert-only: it never stops or throttles anything. Hard limits are Unity Gateway
+# budgets and rate limits (budget-ops skill). See docs/cost-runbook.md.
+#
+# The job's identity (you in dev, run_as in staging/prod) needs SELECT on
+# system.billing.usage and system.billing.list_prices.
+variables:
+  monthly_budget_usd:
+    description: Monthly list-price budget for this project and target (override per target)
+    default: "1000"
+  spend_alert_emails:
+    description: Emails notified when spend passes the budget (override per target)
+    type: complex
+    # TODO: add recipients, e.g. [ml-platform-oncall@example.com]
+    default: []
+
+resources:
+  jobs:
+    spend_monitor:
+      name: "${bundle.name}-spend-monitor"
+      description: "Alert when ${bundle.name} (${bundle.target}) passes its monthly budget"
+      # Runs on serverless; billed under the usage policy like the rest of the project.
+      {{ template `usage_policy_line` . }}
+      schedule:
+        quartz_cron_expression: "0 0 6 * * ?"  # daily 06:00 UTC (paused in dev mode)
+        timezone_id: UTC
+      email_notifications:
+        on_failure: ${var.spend_alert_emails}
+      tasks:
+        - task_key: check_spend
+          notebook_task:
+            notebook_path: ../src/cost/spend_monitor.py
+            base_parameters:
+              project: {{ .input_project_name }}
+              environment: ${bundle.target}
+              monthly_budget_usd: ${var.monthly_budget_usd}
+              results_table: ${var.catalog}.${resources.schemas.project_schema.name}.spend_monitor

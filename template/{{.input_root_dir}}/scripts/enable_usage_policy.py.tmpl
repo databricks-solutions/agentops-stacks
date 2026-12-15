@@ -20,6 +20,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BUNDLE_FILE = ROOT / "databricks.yml"
+MANIFEST_FILE = ROOT / ".agentops-stacks" / "manifest.yml"
 UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 COMMENTED_POLICY_LINE = re.compile(r"^(\s*)#\s*budget_policy_id: \$\{var\.usage_policy_id\}.*$")
 TARGET_POLICY_LINE = re.compile(r"^      #?\s*usage_policy_id:\s*(.*?)\s*$")
@@ -159,6 +160,13 @@ def main():
         changed = uncomment_policy_lines(path)
         if changed:
             print(f"Uncommented {changed} budget_policy_id line(s) in {path.relative_to(ROOT)}")
+
+    if MANIFEST_FILE.exists():
+        manifest = MANIFEST_FILE.read_text()
+        updated = re.sub(r"(?m)^  usage_policy: unset$", "  usage_policy: set", manifest)
+        if updated != manifest:
+            MANIFEST_FILE.write_text(updated)
+            print("Recorded usage_policy: set in .agentops-stacks/manifest.yml")
 
     print(
         "\nNext: make sure each policy carries the project and environment tags (serverless\n"

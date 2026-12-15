@@ -64,12 +64,19 @@ deployment pattern**. It is a centralized control plane for every LLM call:
 - **Autologs traces** capturing token counts, latency, model, and cost per call.
 - **Attributes spend across the full span hierarchy** (orchestrator → sub-agent → synthesis →
   guardrail) so you pinpoint which component drives cost **before** optimizing the wrong thing.
-- **Enforces budget policies directly:**
-  - **ALERT** — fires a webhook (e.g. a Slack notification) at a threshold.
-  - **REJECT** — blocks requests outright over a hard cap.
+- **Limits spend at two levels:**
+  - **Rate limits** on each model or MCP service (requests or tokens per minute or hour, per
+    service, user, group, or service principal). Hard caps, defined in the bundle.
+  - **Unity Gateway budgets** scoped by **service tags**: email alerts at thresholds, and
+    **Block usage** at the highest one, plus per-user daily or monthly caps. Blocking is
+    approximate, not an exact cap. Budgets need an account admin, workspace admin, or delegated
+    Budget Manager and aren't bundle resources. Webhook alerts are Beta.
 
 Cost management stops being reactive firefighting and becomes something you tune over time.
-(See Kyra Wulffert's "Preventing Runaway Agent Costs with MLflow AI Gateway" in `sources.md`.)
+(See Kyra Wulffert's "Preventing Runaway Agent Costs with MLflow AI Gateway" in `sources.md`,
+which describes the OSS gateway's ALERT/REJECT policies; on Databricks the equivalents are the
+budgets and rate limits above.) AgentOps Stacks routes the agent through a project model service
+with `input_llm_routing=gateway`; set budgets with the `budget-ops` skill.
 
 **Platform usage attribution (complements the Gateway).** The Gateway covers LLM calls. The
 rest of an agent's footprint (Apps, Lakebase, Vector Search, jobs, pipelines) is attributed with

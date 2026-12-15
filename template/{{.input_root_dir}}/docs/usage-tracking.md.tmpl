@@ -1,8 +1,10 @@
 # Usage tracking & cost attribution — {{ .input_project_name }}
 
 Every resource in this project is tagged so usage can be attributed back to the
-project, its environment, and each agent in `system.billing.usage`. Tags are for
-tracking and monitoring. They don't set a spend limit.
+project, its environment, and each agent in `system.billing.usage`. Tags don't
+limit spend on their own, but every budget filters on them: an untagged resource
+is spend no budget sees. Budgets, limits, and alert response are in
+[`docs/cost-runbook.md`](cost-runbook.md) and the `budget-ops` skill.
 
 References: [Use tags to attribute and track usage](https://docs.databricks.com/aws/en/admin/account-settings/usage-detail-tags),
 [Serverless usage policies](https://docs.databricks.com/aws/en/admin/usage/budget-policies).
@@ -11,16 +13,30 @@ References: [Use tags to attribute and track usage](https://docs.databricks.com/
 
 | Tag key | Value | Applied to |
 |---|---|---|
-| `project` | `{{ .input_project_name }}` | Every taggable resource and the usage policy |
+| `{{ .input_project_tag_key }}` | `{{ .input_project_name }}` | Every taggable resource and the usage policy |
 | `environment` | `${bundle.target}` (`dev` / `staging` / `prod`) | Every taggable resource and the usage policy |
-| `agent` | agent name | Per-agent MLflow experiments |
+| `agent` | agent name | Per-agent MLflow experiments{{ if (eq .input_llm_routing `gateway`) }}, and the Gateway request-tags header{{ end }} |
+{{- if .input_extra_cost_tags }}
+| Extra tags | `{{ .input_extra_cost_tags }}` | Same as `{{ .input_project_tag_key }}` and `environment` |
+{{- end }}
 
-Serverless resources (Apps, Vector Search, Lakebase) get `project` and
-`environment` only from the serverless usage policy below. Serverless jobs and
-pipelines also get billing tags from the policy; their own `tags` label the
-resource but aren't relied on for serverless billing. Classic compute (job or
-all-purpose clusters) bills under the cluster's `custom_tags`. Experiments carry
-the tags themselves. Per-agent app usage is attributed with
+The cost tags are defined once, in `presets.tags` in `databricks.yml`. Change or
+add keys there, then mirror them in `resources/lakebase.yml` (if present) and the
+usage policies. CI runs `scripts/check_tags.py`, which fails when a resource is
+missing a key. A serverless resource without a usage policy is a warning in `dev`
+and `staging` and an error for `prod`, so wire the policy before promoting to prod.
+
+`presets.tags` reaches jobs (and their job clusters), pipelines, clusters,
+instance pools, SQL warehouses, experiments, and models. It doesn't reach Apps,
+Vector Search, Lakebase, model serving endpoints, or Unity Gateway services:
+
+- Apps and Vector Search get tags only from the serverless usage policy below.
+- Lakebase sets `custom_tags` explicitly and also uses the policy.
+- Serverless jobs and pipelines bill under the policy's tags; their own `tags`
+  label the resource. Classic compute bills under cluster tags.
+- Unity Gateway model and MCP services get the tags as **service tags** from
+  `scripts/apply_service_tags.py`, which CI runs after each deploy (the bundle
+  schema has no tag field for them). Unity Gateway budgets match service tags. Per-agent app usage is attributed with
 `usage_metadata.app_name` in `system.billing.usage` (each agent is its own App).
 
 In `mode: development` (the `dev` target), the bundle also adds a `dev: <your user>`
@@ -31,19 +47,25 @@ tag to jobs and pipelines.
 | Resource | Mechanism |
 |---|---|
 {{- if (eq .input_use_lakebase `yes`) }}
-| Lakebase project (`resources/lakebase.yml`) | Usage policy only (`budget_policy_id`) |
+| Lakebase project (`resources/lakebase.yml`) | `custom_tags` plus usage policy (`budget_policy_id`) |
 {{- end }}
 {{- if (eq .input_use_uc_functions `yes`) }}
-| UC function registration job (`resources/uc_function_registration.yml`) | Runs on serverless: billing tags come from the usage policy (`budget_policy_id`); job `tags` label the job. For classic compute, uncomment the `job_clusters` example, which sets `custom_tags`. With `existing_cluster_id`, set the same `custom_tags` on that cluster; the job can't tag it |
+| UC function registration job (`resources/uc_function_registration.yml`) | Runs on serverless: billing tags come from the usage policy (`budget_policy_id`); job tags come from `presets.tags` and are forwarded to job clusters if you switch to the `job_clusters` example. With `existing_cluster_id`, set the same `custom_tags` on that cluster; the job can't tag it |
 {{- end }}
 {{- if (and (eq .input_use_vector_search `yes`) (eq .input_has_chunked_table `no`)) }}
-| Data pipeline (`resources/data_pipeline.yml`) | Serverless pipeline: pipeline `tags` plus usage policy (`budget_policy_id`, see [Serverless pipelines](#serverless-pipelines)) |
+| Data pipeline (`resources/data_pipeline.yml`) | Serverless pipeline: tags from `presets.tags` plus usage policy (`budget_policy_id`, see [Serverless pipelines](#serverless-pipelines)) |
 {{- end }}
 {{- if (eq .input_use_vector_search `yes`) }}
 | Vector Search endpoint (`resources/vector_search.yml`) | Usage policy only (`budget_policy_id`, see [AI Search usage policies](https://docs.databricks.com/aws/en/ai-search/budget-policies)). The endpoint name is the same in every target, so targets in one workspace share it and the last deploy's policy wins. Indexes can carry their own policy too, but the bundle schema doesn't expose it yet; set it in the UI or with the SDK's `update_index_budget_policy()` if you need it |
 {{- end }}
 | Agent Apps (`databricks.yml`) | Usage policy only (`budget_policy_id`) |
-| MLflow experiments (`resources/experiment.yml`) | Experiment `tags` (not billed; links traces to project/agent) |
+| MLflow experiments (`resources/experiment.yml`) | `presets.tags` plus an `agent` tag (not billed; links traces to project/agent) |
+{{- if (eq .input_llm_routing `gateway`) }}
+| Unity Gateway model service (`resources/unity_gateway.yml`) | Service tags from `scripts/apply_service_tags.py` after deploy |
+{{- end }}
+{{- if (eq .input_enable_spend_alerts `yes`) }}
+| Spend monitor job (`resources/spend_monitor.yml`) | `presets.tags` plus usage policy |
+{{- end }}
 
 > The resource field is still named `budget_policy_id` in the API and bundle
 > schema. It takes a **serverless usage policy** ID. We reference it through the
@@ -77,7 +99,7 @@ In the workspace, click your username → **Settings** → **Compute**, and next
 on the policy's page. With an account-level CLI profile you can also run
 `databricks account budget-policy list -p <account-profile>`.
 
-The policy must carry the tags `project = {{ .input_project_name }}` and
+The policy must carry the tags `{{ .input_project_tag_key }} = {{ .input_project_name }}` and
 `environment = <environment>`. Serverless usage (Apps, Vector Search, Lakebase)
 takes its tags from the policy only, so an untagged policy attaches without
 errors and attributes nothing. To check, open the policy (see above), or look
@@ -95,7 +117,7 @@ additionally requires the account-level **Billing admin** role.
 1. Click your username in the top bar → **Settings** → **Compute**.
 2. Next to **Serverless usage policies**, click **Manage**, then **Create**.
 3. Name it `{{ .input_project_name }}-<environment>` and add the custom tags
-   `project = {{ .input_project_name }}` and `environment = <environment>`.
+   `{{ .input_project_tag_key }} = {{ .input_project_name }}` and `environment = <environment>`.
 4. Repeat for each environment you want to split usage by.
 5. Wire the IDs in (next section).
 
@@ -108,7 +130,7 @@ databricks auth login --host <accounts-console-url> --account-id <account-id> -p
 ```
 
 This creates `{{ .input_project_name }}-dev`, `-staging`, and `-prod` policies tagged with
-`project` and `environment`, then wires their IDs into the bundle (next section).
+`{{ .input_project_tag_key }}` and `environment`, then wires their IDs into the bundle (next section).
 
 ### Wire policy IDs into the bundle
 
@@ -176,13 +198,14 @@ Keep new resources consistent with the scheme:
 
 | New resource | Add |
 |---|---|
-| Job cluster (`job_clusters[].new_cluster`) | `custom_tags: {project: ..., environment: ${bundle.target}}` |
+| Job, job cluster, pipeline, cluster, instance pool, SQL warehouse | Nothing: `presets.tags` applies the cost tags |
 | Existing all-purpose cluster (`existing_cluster_id`) | Set the same `custom_tags` on the cluster itself; the job can't tag it |
-| Serverless job (no cluster set) | `budget_policy_id: ${var.usage_policy_id}` for billing, plus job `tags` to label the job |
-| Serverless pipeline (`serverless: true`) | Pipeline `tags` plus `budget_policy_id: ${var.usage_policy_id}` (job-triggered pipelines don't inherit the job's policy) |
-| SQL warehouse | `tags: {custom_tags: [{key: project, value: ...}, {key: environment, value: ${bundle.target}}]}` (usage policies don't cover warehouses) |
-| Model serving endpoint | `tags: [{key: project, value: ...}, ...]` plus `budget_policy_id: ${var.usage_policy_id}` |
-| New agent | Run `add_agent.py` / `add_supervisor.py`. They add the experiment tags and app policy automatically. |
+| Serverless job or pipeline | `budget_policy_id: ${var.usage_policy_id}` for billing (job-triggered pipelines don't inherit the job's policy) |
+| Model serving endpoint | `tags: [{key: {{ .input_project_tag_key }}, value: ...}, ...]` with every cost key, plus `budget_policy_id: ${var.usage_policy_id}` |
+| Lakebase database instance (`database_instances`) | `custom_tags` with every cost key |
+| App or Vector Search endpoint | `budget_policy_id: ${var.usage_policy_id}` |
+| Unity Gateway model or MCP service | Nothing in the bundle: `scripts/apply_service_tags.py` tags it after deploy |
+| New agent | Run `add_agent.py` / `add_supervisor.py`. They add the experiment tags, app policy, and Gateway grant automatically. |
 
 Limits: at most 20 custom tags per resource. Keys and values may only contain
 letters, digits, and `+ - = . , _ : @` (no spaces or `/`).
@@ -206,7 +229,7 @@ LEFT JOIN system.billing.list_prices p
  AND u.cloud = p.cloud
  AND u.usage_start_time >= p.price_start_time
  AND (p.price_end_time IS NULL OR u.usage_end_time <= p.price_end_time)
-WHERE u.custom_tags['project'] = '{{ .input_project_name }}'
+WHERE u.custom_tags['{{ .input_project_tag_key }}'] = '{{ .input_project_name }}'
   AND u.usage_date >= current_date() - INTERVAL 30 DAYS
 GROUP BY ALL
 ORDER BY u.usage_date DESC, est_list_cost DESC;
