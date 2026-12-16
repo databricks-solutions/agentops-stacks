@@ -590,23 +590,31 @@ def _bundle_summary(form):
     }
 
 
-def _run_eval_gate(tmp_path, ci_text, summary):
-    """Run a CI file's eval loop with stand-ins for `databricks` and `uv`.
+def _eval_loops(ci_text):
+    """Each per-agent eval loop in a CI file: from its bundle summary call to the loop's `done`."""
+    lines = ci_text.splitlines()
+    loops = []
+    for i, line in enumerate(lines):
+        if "databricks bundle summary -t" in line and not line.lstrip().startswith("for app in"):
+            end = next(j for j in range(i, len(lines)) if lines[j].strip() == "done")
+            block = "\n".join(lines[i:end + 1])
+            if "for gates_file in" in block:
+                loops.append(textwrap.dedent(block))
+    return loops
+
+
+def _run_eval_gate(run_dir, script, summary, shell):
+    """Run an eval loop with stand-ins for `databricks` and `uv`.
 
     Returns {agent: MLFLOW_EXPERIMENT_ID it ran with, or None if unset}.
     """
-    lines = ci_text.splitlines()
-    start = next(i for i, line in enumerate(lines) if "summary=$(databricks bundle summary" in line)
-    end = next(i for i in range(start, len(lines)) if lines[i].strip() == "done")
-    script = textwrap.dedent("\n".join(lines[start:end + 1]))
-
-    work, bin_dir, log = tmp_path / "work", tmp_path / "bin", tmp_path / "uv.log"
+    work, bin_dir, log = run_dir / "work", run_dir / "bin", run_dir / "uv.log"
     for agent in ("default", "support", "no_app"):  # no_app: a gates.yml with no App behind it
         (work / "src/agents" / agent / "eval").mkdir(parents=True)
         (work / "src/agents" / agent / "eval/gates.yml").write_text("block: []\n")
     bin_dir.mkdir()
-    (tmp_path / "summary.json").write_text(json.dumps(summary))
-    (bin_dir / "databricks").write_text(f'#!/bin/sh\ncat "{tmp_path / "summary.json"}"\n')
+    (run_dir / "summary.json").write_text(json.dumps(summary))
+    (bin_dir / "databricks").write_text(f'#!/bin/sh\ncat "{run_dir / "summary.json"}"\n')
     (bin_dir / "uv").write_text(
         f'#!/bin/sh\n[ "$1" = run ] && echo "$(basename "$PWD") ${{MLFLOW_EXPERIMENT_ID-unset}}" >> "{log}"\nexit 0\n'
     )
@@ -614,23 +622,31 @@ def _run_eval_gate(tmp_path, ci_text, summary):
         stub.chmod(0o755)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("MLFLOW_", "DATABRICKS_"))}
     env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
-    subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=work, env=env, check=True)
+    subprocess.run([*shell, "-c", script], cwd=work, env=env, check=True)
     ran = dict(line.split(" ", 1) for line in log.read_text().splitlines())
     return {agent: None if value == "unset" else value for agent, value in ran.items()}
 
 
-@pytest.mark.skipif(shutil.which("jq") is None, reason="the GitHub eval gate uses jq")
+# GitHub Actions and Azure DevOps run these steps in bash; GitLab may use plain sh.
+EVAL_SHELL = {"github_actions": ["bash", "-eo", "pipefail"], "gitlab": ["sh", "-e"], "azure_devops": ["bash"]}
+
+
 @pytest.mark.parametrize("form", ["not_deployed", "deployed_cli_pre_1_29", "deployed_cli_1_29_plus"])
-@pytest.mark.parametrize("workflow", ["ci", "cd-staging", "cd-prod"])
-def test_eval_gate_scores_each_agent_in_its_own_experiment(tmp_path, workflow, form):
+@pytest.mark.parametrize("platform", ["github_actions", "gitlab", "azure_devops"])
+def test_eval_gate_scores_each_agent_in_its_own_experiment(tmp_path, platform, form):
     # The champion is the experiment's latest passing run, so agents sharing one
     # experiment would be gated against each other's scores.
-    ci = read_file(gen(tmp_path), f".github/workflows/{DEFAULT_PROJECT_NAME}-bundle-{workflow}.yml")
-    ran = _run_eval_gate(tmp_path, ci, _bundle_summary(form))
-    if form == "not_deployed":
-        assert ran == {"default": None, "support": None, "no_app": None}  # named fallback experiment
-    else:
-        assert ran == {"default": "111", "support": "222", "no_app": None}
+    if platform != "gitlab" and shutil.which("jq") is None:
+        pytest.skip("this platform's eval gate uses jq")
+    p = gen(tmp_path, input_cicd_platform=platform)
+    loops = [loop for f in CI_FILES[platform] for loop in _eval_loops(read_file(p, f))]
+    assert len(loops) == 3  # PR check, staging CD, prod CD
+    for i, loop in enumerate(loops):
+        ran = _run_eval_gate(tmp_path / f"run{i}", loop, _bundle_summary(form), EVAL_SHELL[platform])
+        if form == "not_deployed":
+            assert ran == {"default": None, "support": None, "no_app": None}  # named fallback experiment
+        else:
+            assert ran == {"default": "111", "support": "222", "no_app": None}
 
 
 # ---------------------------------------------------------------------------
@@ -1271,3 +1287,45 @@ def test_ci_runs_the_committed_lock(tmp_path, platform):
     for f in CI_FILES[platform]:
         content = read_file(p, f)
         assert re.search(r'UV_FROZEN\b[":\s]+(value: )?"1"', content), f"{f}: UV_FROZEN not set"
+
+
+# ---------------------------------------------------------------------------
+# Every CI platform runs the same per-agent eval gate
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("platform", list(CI_FILES))
+def test_every_platform_gates_on_the_per_agent_eval_layout(tmp_path, platform):
+    p = gen(tmp_path, input_cicd_platform=platform)
+    text = "\n".join(read_file(p, f) for f in CI_FILES[platform])
+    assert "evaluation/" not in text  # the pre-migration layout the scaffold never generates
+    assert "eval/gates.yml" in text and "eval/evaluate_agent.py" in text
+    assert "databricks bundle summary -t staging -o json" in text
+    for var in ("DATABRICKS_HOST", "CATALOG", "SCHEMA", "MLFLOW_TRACKING_URI", "MLFLOW_EXPERIMENT_ID"):
+        assert var in text, f"{platform}: {var} not set for the eval gate"
+
+
+@pytest.mark.parametrize("platform", ["gitlab", "azure_devops"])
+def test_unit_tests_run_in_the_agent_folder(tmp_path, platform):
+    # Each agent has its own pyproject.toml; there's none at the project root.
+    ci = read_file(gen(tmp_path, input_cicd_platform=platform), CI_FILES[platform][0])
+    assert "cd src/agents/default" in ci
+    assert "pytest ../../../tests/" in ci
+
+
+@pytest.mark.parametrize("platform", ["gitlab", "azure_devops"])
+def test_agent_loops_fail_when_any_agent_fails(tmp_path, platform):
+    # Without -e, a for-loop's status is its last iteration's: a failing agent could be masked.
+    text = "\n".join(read_file(gen(tmp_path, input_cicd_platform=platform), f) for f in CI_FILES[platform])
+    assert text.count("eval/evaluate_agent.py) || exit 1") == 3
+    assert "bundle run \"$app\" -t staging || exit 1" in text
+
+
+@pytest.mark.parametrize("cloud", ["aws", "azure"])
+def test_azure_devops_eval_steps_have_credentials(tmp_path, cloud):
+    ci = read_file(gen(tmp_path, input_cicd_platform="azure_devops", input_cloud=cloud), CI_FILES["azure_devops"][0])
+    steps = ci.split("displayName: 'Run eval gate (conditional)'")[1:]
+    assert len(steps) == 3
+    for step in steps:
+        env = step.split("- script:")[0]
+        assert ("ARM_CLIENT_SECRET" if cloud == "azure" else "DATABRICKS_CLIENT_SECRET") in env

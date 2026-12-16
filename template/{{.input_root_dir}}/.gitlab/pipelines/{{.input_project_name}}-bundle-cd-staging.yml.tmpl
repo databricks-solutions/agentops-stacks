@@ -33,7 +33,7 @@ deploy_staging:
     - |
       # `bundle deploy` doesn't ship code to the Apps or start them; `bundle run` does, for every App.
       for app in $(databricks bundle summary -t staging -o json | python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin).get("resources", {}).get("apps", {})))'); do
-        databricks bundle run "$app" -t staging
+        databricks bundle run "$app" -t staging || exit 1
       done
 
 eval_gate:
@@ -41,14 +41,21 @@ eval_gate:
   needs: [deploy_staging]
   rules:
     - exists:
-        - evaluation/thresholds.yml
+        - "src/agents/*/eval/gates.yml"
   script:
     - pip install uv==0.12.23
-    - uv sync --frozen
     - |
-      if [ -f evaluation/gate.py ]; then
-        uv run python evaluation/gate.py
-      else
-        echo "evaluation/thresholds.yml exists but evaluation/gate.py is missing." >&2
-        exit 1
-      fi
+      # evaluate_agent.py scores the target's UC eval table with Databricks-hosted judges and
+      # exits non-zero when a gate fails. Host, catalog, schema and experiment come from the bundle.
+      summary=$(databricks bundle summary -t staging -o json)
+      eval "$(printf '%s' "$summary" | python3 -c 'import json, sys; d = json.load(sys.stdin); s = d["resources"]["schemas"]["project_schema"]; print("export DATABRICKS_HOST=%s CATALOG=%s SCHEMA=%s MLFLOW_TRACKING_URI=databricks" % (d["workspace"]["host"], s["catalog_name"], s["name"]))')"
+      # Each agent is scored in the experiment its App traces to (its App resource named
+      # "experiment"), so its champion is its own last passing run. CLIs before v1.29
+      # print that link as ${resources.experiments.<key>.id}; follow it to the id.
+      agent_experiment='import json, sys; r = json.load(sys.stdin)["resources"]; ref = "${resources.experiments."; e = next((x["experiment"]["experiment_id"] for x in r.get("apps", {}).get(sys.argv[1], {}).get("resources", []) if x.get("name") == "experiment"), ""); e = r.get("experiments", {}).get(e[len(ref):-len(".id}")], {}).get("id") if e.startswith(ref) else e; print(e or "")'
+      for gates_file in $(find src/agents -name "gates.yml" -path "*/eval/gates.yml"); do
+        agent_dir=$(dirname "$(dirname "$gates_file")")
+        experiment_id=$(printf '%s' "$summary" | python3 -c "$agent_experiment" "$(basename "$agent_dir")")
+        echo "Running eval gate for $agent_dir"
+        (cd "$agent_dir" && if [ -n "$experiment_id" ]; then export MLFLOW_EXPERIMENT_ID="$experiment_id"; fi && uv sync --frozen && uv run python eval/evaluate_agent.py) || exit 1
+      done
