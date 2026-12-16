@@ -7,13 +7,17 @@ tests/test_create_project.py pattern, adapted to the agentops-stacks schema.
 Grounded against the real output of Databricks CLI v1.1.0.
 """
 
+import io
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
 import textwrap
+import types
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -125,8 +129,16 @@ def test_default_project_core_files(tmp_path):
 def test_default_base_resources(tmp_path):
     p = gen(tmp_path)
     # These resources are always emitted regardless of component choices.
-    for f in ["experiment.yml", "schemas.yml", "volumes.yml", "uc_function_registration.yml"]:
+    for f in ["experiment.yml", "schemas.yml", "volumes.yml"]:
         assert file_exists(p, f"resources/{f}"), f"Missing resources/{f}"
+
+
+@pytest.mark.parametrize("uc", ["yes", "no"])
+def test_uc_registration_job_only_with_uc_functions(tmp_path, uc):
+    # The job runs src/components/tools/registry.py, which only exists with UC functions on.
+    p = gen(tmp_path, input_use_uc_functions=uc)
+    assert file_exists(p, "resources/uc_function_registration.yml") == (uc == "yes")
+    assert file_exists(p, "src/components/tools/registry.py") == (uc == "yes")
 
 
 def test_shared_eval_scorers_present(tmp_path):
@@ -1359,3 +1371,65 @@ def test_governance_check_is_described_where_it_runs(tmp_path, platform):
     for f in ("AGENTS.md", "README.md"):
         line = next(l for l in read_file(p, f).splitlines() if "**Governance posture**" in l)
         assert "prod CD fails if it's empty" in line, f"{f}: {line}"
+
+
+# ---------------------------------------------------------------------------
+# Plugin: installer
+# ---------------------------------------------------------------------------
+
+
+def test_generated_readme_points_at_the_plugin_repo(tmp_path):
+    # plugin/ isn't part of a generated project, so a relative installer path can't work.
+    readme = read_file(gen(tmp_path), "README.md")
+    assert "`./plugin/skills/install_skills.sh`" not in readme
+    assert "https://github.com/databricks-solutions/agentops-stacks" in readme
+
+
+def test_installer_copies_whole_skills_and_commands(tmp_path):
+    installer = Path(RESOURCE_TEMPLATE_ROOT_DIRECTORY) / "plugin/skills/install_skills.sh"
+    (tmp_path / "databricks.yml").write_text("")  # looks like a project root, so no prompt
+    subprocess.run(["bash", str(installer)], cwd=tmp_path, check=True, capture_output=True, text=True,
+                   env={**os.environ, "HOME": str(tmp_path)})
+    plugin = Path(RESOURCE_TEMPLATE_ROOT_DIRECTORY) / "plugin"
+    for skill in ("agentops-stacks", "agentops-bigbook"):
+        expected = {f.relative_to(plugin / "skills" / skill) for f in (plugin / "skills" / skill).rglob("*")
+                    if f.is_file() and "__pycache__" not in f.parts}
+        installed = {f.relative_to(tmp_path / ".claude/skills" / skill)
+                     for f in (tmp_path / ".claude/skills" / skill).rglob("*") if f.is_file()}
+        assert installed == expected, skill
+    commands = {f.name for f in (tmp_path / ".claude/commands").glob("*.md")}
+    assert commands == {f.name for f in (plugin / "commands").glob("*.md")}
+    assert "add-agent.md" in commands
+
+
+def test_genie_notebook_uploads_every_skill_file(monkeypatch):
+    # The notebook names each skill's files by hand (it can't list a GitHub ref), so this
+    # fails when that list drifts from plugin/skills/, the way #49 lost the scripts.
+    plugin = Path(RESOURCE_TEMPLATE_ROOT_DIRECTORY) / "plugin/skills"
+    uploaded = set()
+    workspace = types.SimpleNamespace(mkdirs=lambda path: None, list=lambda path: [],
+                                      import_=lambda path, **_: uploaded.add(path))
+    me = types.SimpleNamespace(user_name="u")
+    client = types.SimpleNamespace(workspace=workspace, current_user=types.SimpleNamespace(me=lambda: me))
+    sdk = types.ModuleType("databricks.sdk")
+    sdk.WorkspaceClient = lambda: client
+    service = types.ModuleType("databricks.sdk.service.workspace")
+    service.ImportFormat = types.SimpleNamespace(AUTO="AUTO")
+    for name, module in {"databricks": types.ModuleType("databricks"), "databricks.sdk": sdk,
+                         "databricks.sdk.service": types.ModuleType("databricks.sdk.service"),
+                         "databricks.sdk.service.workspace": service}.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout: io.BytesIO(b"x"))
+    runpy.run_path(str(plugin / "install_genie_code_skills.py"), run_name="__main__")
+    on_disk = {f"/Users/u/.assistant/skills/{f.relative_to(plugin)}" for f in plugin.glob("*/**/*")
+               if f.is_file() and "__pycache__" not in f.parts and (plugin / f.relative_to(plugin).parts[0] / "SKILL.md").exists()}
+    assert uploaded == on_disk
+
+
+def test_genie_notebook_installs_the_same_skills_as_the_installer():
+    plugin = Path(RESOURCE_TEMPLATE_ROOT_DIRECTORY) / "plugin/skills"
+    shell = re.search(r"^SKILL_NAMES=\((.*)\)$", (plugin / "install_skills.sh").read_text(), re.M).group(1)
+    notebook = re.search(r"^SKILLS = \[(.*)\]$", (plugin / "install_genie_code_skills.py").read_text(), re.M).group(1)
+    names = lambda s: re.findall(r'"([a-z-]+)"', s)
+    on_disk = {d.name for d in plugin.iterdir() if (d / "SKILL.md").exists()}
+    assert set(names(shell)) == set(names(notebook)) == on_disk

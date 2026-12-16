@@ -67,9 +67,9 @@ any other agent — no extra workflow.
    - **Routes** — comma-separated sub-agent names (**≥1 required**). Local agents are
      validated; names that aren't local agents are assumed managed sub-agents (Genie/KA/endpoint).
    - **Source agent** — which existing agent's App shape to base on (default: first found).
-5. **Run the script:**
+5. **Run the script**, which ships in the `agentops-stacks` skill's `scripts/` directory (`.claude/skills/agentops-stacks/scripts/` after `install_skills.sh`, or `plugin/skills/agentops-stacks/scripts/` in a clone of the agentops-stacks repo):
    ```bash
-   python plugin/skills/agentops-stacks/scripts/add_supervisor.py \
+   python <agentops-stacks skill>/scripts/add_supervisor.py \
      --name <supervisor_name> \
      --routes <agent_a,agent_b> \
      [--from <source_agent>] \
