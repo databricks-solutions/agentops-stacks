@@ -54,6 +54,12 @@ def _enum(defn):
 # ---------------------------------------------------------------------------
 
 
+def _app_env(project):
+    """The default App's env: resources.apps.default.config.env in databricks.yml."""
+    app = yaml.safe_load(read_file(project, "databricks.yml"))["resources"]["apps"]["default"]
+    return {e["name"]: e.get("value", e.get("value_from")) for e in app["config"]["env"]}
+
+
 def test_direct_is_default_and_unchanged(tmp_path):
     p = gen(tmp_path)
     assert not file_exists(p, "resources/unity_gateway.yml")
@@ -61,7 +67,7 @@ def test_direct_is_default_and_unchanged(tmp_path):
     graph = read_file(p, "src/agents/default/graph.py")
     assert "ChatDatabricks(endpoint=LLM_ENDPOINT)" in graph
     assert "ai-gateway" not in graph
-    assert "LLM_ENDPOINT" in read_file(p, "src/agents/default/app.yaml")
+    assert "LLM_ENDPOINT" in _app_env(p)
     assert "langchain-openai" not in read_file(p, "src/agents/default/pyproject.toml")
     assert "llm_routing: direct" in read_file(p, ".agentops-stacks/manifest.yml")
 
@@ -96,7 +102,7 @@ def test_gateway_scaffolds_model_service_and_points_agent_at_it(tmp_path):
     assert "Databricks-Ai-Gateway-Request-Tags" in graph
     assert f'"LLM_MODEL_SERVICE", "{SERVICE_ID}"' in graph
     compile(graph, "graph.py", "exec")
-    assert f'value: "{SERVICE_ID}"' in read_file(p, "src/agents/default/app.yaml")
+    assert _app_env(p)["LLM_MODEL_SERVICE"] == SERVICE_ID
     assert "langchain-openai" in read_file(p, "src/agents/default/pyproject.toml")
     assert "llm_routing: gateway" in read_file(p, ".agentops-stacks/manifest.yml")
 
